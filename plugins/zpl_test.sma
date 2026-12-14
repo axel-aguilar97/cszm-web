@@ -92,3 +92,12 @@ reportApis()
 	server_print("[ZPL Web] ReAPI -> ReGameDLL: %s | ReHLDS: %s | msg ZPLTest id=%d",
 		bReGame ? "OK" : "NO", bReHlds ? "OK" : "NO (esperado en xashds)", g_iMsgZplTest);
 }
+
+// Verifica que AMXX dispare client_disconnected en xashds (50 plugins de ZPL lo usan para guardar datos)
+public client_disconnected(id, bool:bDrop, szMessage[], iMaxLen)
+{
+	if (!is_user_bot(id))
+	{
+		server_print("[ZPL Web] client_disconnected id=%d drop=%d", id, bDrop);
+	}
+}

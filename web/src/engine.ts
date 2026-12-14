@@ -11,6 +11,20 @@ import type { ZplNet } from './net';
 
 export const BASE_DIR = '/xash';
 
+const WEB_ID_KEY = 'zpl-web-id';
+
+// Id aleatorio y persistente por navegador: el motor deriva de él el authid (ID_<hash>) que ve el servidor.
+// Sin esto todos los navegadores comparten id (no hay hardware visible). No es una credencial.
+export function getBrowserId(): string {
+  let szId = localStorage.getItem(WEB_ID_KEY);
+  if (!szId || !/^[0-9a-f]{32}$/.test(szId)) {
+    const bufRandom = crypto.getRandomValues(new Uint8Array(16));
+    szId = Array.from(bufRandom, (iByte) => iByte.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(WEB_ID_KEY, szId);
+  }
+  return szId;
+}
+
 export interface EmscriptenFS {
   mkdirTree(szPath: string): void;
   writeFile(szPath: string, bufData: Uint8Array, opts?: { canOwn?: boolean }): void;
@@ -92,6 +106,7 @@ export async function createEngine(
       (module) => {
         module.ENV.XASH3D_BASEDIR = BASE_DIR;
         module.ENV.LD_LIBRARY_PATH = BASE_DIR;
+        module.ENV.XASH3D_WEB_ID = getBrowserId(); // ver client/identification.c (parche ZPL Web)
         for (const file of listFiles) {
           const [szDir, szName] = splitPath(file.path);
           module.FS.mkdirTree(szDir);

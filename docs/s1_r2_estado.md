@@ -20,6 +20,9 @@ Navegador (127.0.0.1:5173)                          Docker (red zplnet)
   - pasa la IP real a `ClientConnect` (la ven ReGameDLL, AMXX `get_user_ip`, geoip y el log `connected, address`);
   - identifica a cada jugador del proxy por IP:puerto (antes, dos jugadores web con la misma IP y `qport` se pisaban el slot);
   - aplica los límites por IP (rate limit, `sv_connect_max_per_ip`) sobre la IP real.
+- **Slot libre al cerrar la pestaña:** al cerrarse el canal WebRTC el proxy manda `zpldrop <secreto>` y xashds desconecta al jugador en el acto (con `ClientDisconnect`), en vez de esperar `sv_timeout`.
+- **Authid por navegador:** el shell genera un id aleatorio de 128 bits guardado en `localStorage` (`zpl-web-id`) y lo pasa como `XASH3D_WEB_ID`; el motor deriva de él el `ID_<hash>`. Distinto por navegador, estable entre visitas; borrar los datos del sitio da un authid nuevo. No es una cuenta: el mod sigue necesitando login propio.
+- **`client_disconnected` en xashds (`plugins/zpl_web_compat.sma`):** AMXX 1.10 solo dispara `client_disconnected`/`client_remove` si puede enganchar `SV_DropClient` (ReHLDS o gamedata), y en xashds no puede. 50 de los 65 plugins de ZPL usan `client_disconnected` para guardar datos. El plugin de compatibilidad, primero en `plugins.ini`, toma `client_disconnect` (que sí llega) y despacha `client_disconnected` en todos los plugins y `client_remove` en el frame siguiente. Cvar `zpl_web_disconnect_compat` (1 por defecto).
   La IP sale del par ICE seleccionado (dirección UDP real del navegador). Un cliente no puede enviar `zplrealip` a través del proxy. Secreto de desarrollo: `dev-local-only`; en producción definir `ZPL_PROXY_SECRET` en `server/.env` (ignorado por git).
 
 ## Cómo correrlo (local)
@@ -55,12 +58,10 @@ Parámetros de URL: `?dev` (log de desarrollo del motor), `?offline` (sin red, s
 
 1. **Rendimiento no medido todavía.** La medición dentro del panel de pruebas no es representativa (pestaña de fondo). Falta medir FPS, tiempo de carga y latencia en Chrome/Firefox normales → `docs/s1_r2_mediciones.md`.
 2. **Un único `GL_INVALID_ENUM` al arrancar** (`glGetIntegerv` de `GL_MAJOR_VERSION`/`GL_MINOR_VERSION`/`GL_MAX_TEXTURE_UNITS`, que la capa GL de Emscripten no conoce); se reporta como "while uploading *default". Inofensivo.
-3. **Authid repetido:** todos los navegadores reciben el mismo `ID_<hash>` de xashds. El mod usa cuentas propias, pero cualquier plugin que identifique por authid (bans, stats) confundiría jugadores → dar un id por cuenta/navegador (p. ej. el proxy o el shell fijan el cdkey).
-4. **Jugadores fantasma:** si se cierra la pestaña, el servidor no recibe `disconnect` y el slot espera `sv_timeout` (120 s en `server.cfg`). Evaluar bajarlo o que el proxy avise al cerrarse el canal.
-5. **Baneos del motor (`addip`):** siguen viendo la IP del proxy; los baneos deben hacerse desde AMXX/ReGameDLL (que reciben la IP real).
-6. **Overviews** (`overviews/`) excluidos de los paquetes para ahorrar 19 MB: el radar usa valores por defecto.
-7. **Token del proxy:** hoy stub (`ZPL_TOKEN`). Se reemplaza cuando existan cuentas web.
-8. **Voz:** desactivada. Activarla solo con un botón explícito en la UI.
-9. **Recursos de Valve:** se descargan ~198 MB la primera vez (después quedan en caché). Siguen siendo solo locales; el sitio no puede publicarse con ellos.
-10. **`mainui_english.txt`** faltante (algunos textos del menú sin traducir).
-11. Prueba de carga con 31 bots + varios navegadores (probado: 2 navegadores a la vez), y HUD de cs16-client para el mensaje `ZPLTest` (hoy: `CL_ParseUserMessage: No pfn ZPLTest`).
+3. **Baneos del motor (`addip`):** siguen viendo la IP del proxy; los baneos deben hacerse desde AMXX/ReGameDLL (que reciben la IP real).
+4. **Overviews** (`overviews/`) excluidos de los paquetes para ahorrar 19 MB: el radar usa valores por defecto.
+5. **Token del proxy:** hoy stub (`ZPL_TOKEN`). Se reemplaza cuando existan cuentas web.
+6. **Voz:** desactivada. Activarla solo con un botón explícito en la UI.
+7. **Recursos de Valve:** se descargan ~198 MB la primera vez (después quedan en caché). Siguen siendo solo locales; el sitio no puede publicarse con ellos.
+8. **`mainui_english.txt`** faltante (algunos textos del menú sin traducir).
+9. Prueba de carga con 31 bots + varios navegadores (probado: 2 navegadores a la vez), y HUD de cs16-client para el mensaje `ZPLTest` (hoy: `CL_ParseUserMessage: No pfn ZPLTest`).

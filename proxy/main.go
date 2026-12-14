@@ -6,13 +6,14 @@
 // Señalización (sin trickle): POST /rtc  {"sdp": "...", "type": "offer", "token": "..."}  ->  {"sdp": "...", "type": "answer"}
 //
 // Variables de entorno:
-//   ZPL_GAME_SERVER   destino UDP (default "xashds:27015")
-//   ZPL_HTTP_ADDR     escucha HTTP de señalización (default ":8080")
-//   ZPL_ICE_PORT      puerto UDP único para todo el tráfico WebRTC (default 8443)
-//   ZPL_PUBLIC_IP     IP que se anuncia a los navegadores (default "127.0.0.1", desarrollo local)
-//   ZPL_TOKEN         si no está vacío, se exige en cada /rtc (stub hasta tener cuentas web)
-//   ZPL_MAX_SESSIONS  límite de jugadores simultáneos (default 64)
-//   ZPL_PROXY_SECRET  secreto compartido con xashds (sv_zpl_proxy_secret) para informar la IP real
+//
+//	ZPL_GAME_SERVER   destino UDP (default "xashds:27015")
+//	ZPL_HTTP_ADDR     escucha HTTP de señalización (default ":8080")
+//	ZPL_ICE_PORT      puerto UDP único para todo el tráfico WebRTC (default 8443)
+//	ZPL_PUBLIC_IP     IP que se anuncia a los navegadores (default "127.0.0.1", desarrollo local)
+//	ZPL_TOKEN         si no está vacío, se exige en cada /rtc (stub hasta tener cuentas web)
+//	ZPL_MAX_SESSIONS  límite de jugadores simultáneos (default 64)
+//	ZPL_PROXY_SECRET  secreto compartido con xashds (sv_zpl_proxy_secret) para informar la IP real
 package main
 
 import (
@@ -33,9 +34,11 @@ import (
 )
 
 const (
-	maxPacketSize  = 4096 // NET_MAX_FRAGMENT del motor es menor; margen de sobra
-	udpIdleTimeout = 2 * time.Minute
-	realIpCommand  = "zplrealip" // ver engine/server/sv_zplweb.c
+	maxPacketSize      = 4096 // NET_MAX_FRAGMENT del motor es menor; margen de sobra
+	udpIdleTimeout     = 2 * time.Minute
+	realIpCommand      = "zplrealip" // ver engine/server/sv_zplweb.c
+	dropCommand        = "zpldrop"   // el jugador cerró el canal: liberar su slot ya
+	proxyCommandPrefix = "zpl"       // comandos reservados al proxy
 )
 
 // Encabezado de paquete fuera de banda de GoldSrc/Xash
@@ -164,6 +167,9 @@ func createSession(szOfferSdp, szRemote, szHttpIp string) (string, error) {
 		closeOnce.Do(func() {
 			udpMutex.Lock()
 			if udpConn != nil {
+				if g_szProxySecret != "" {
+					udpConn.Write(buildOutOfBand(dropCommand + " " + g_szProxySecret))
+				}
 				udpConn.Close()
 			}
 			udpMutex.Unlock()
@@ -196,7 +202,7 @@ func createSession(szOfferSdp, szRemote, szHttpIp string) (string, error) {
 			udpMutex.Lock()
 			udpConn = conn
 			if g_szProxySecret != "" {
-				bufRealIp = append(append([]byte{}, g_bufOutOfBand...), realIpCommand+" "+g_szProxySecret+" "+szRealIp+"\n"...)
+				bufRealIp = buildOutOfBand(realIpCommand + " " + g_szProxySecret + " " + szRealIp)
 				conn.Write(bufRealIp)
 			}
 			udpMutex.Unlock()
@@ -212,8 +218,8 @@ func createSession(szOfferSdp, szRemote, szHttpIp string) (string, error) {
 				return
 			}
 			if bytes.HasPrefix(msg.Data, g_bufOutOfBand) {
-				// Un cliente no puede declarar su propia IP
-				if bytes.HasPrefix(bytes.TrimLeft(msg.Data[len(g_bufOutOfBand):], " "), []byte(realIpCommand)) {
+				// Un cliente no puede usar los comandos del proxy (IP real, drop)
+				if bytes.HasPrefix(bytes.TrimLeft(msg.Data[len(g_bufOutOfBand):], " "), []byte(proxyCommandPrefix)) {
 					return
 				}
 				// Antes de cada getchallenge/connect se repite la IP real (sobrevive a reinicios del servidor)
@@ -288,4 +294,8 @@ func getPeerIp(pc *webrtc.PeerConnection, szFallback string) string {
 		}
 	}
 	return szFallback
+}
+
+func buildOutOfBand(szCommand string) []byte {
+	return append(append([]byte{}, g_bufOutOfBand...), szCommand+"\n"...)
 }
