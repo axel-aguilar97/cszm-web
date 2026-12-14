@@ -1,0 +1,17 @@
+# Recursos de Valve: NUNCA al repositorio (solo uso local)
+/assets/
+*.pk3
+valve.zip
+
+# Clones de trabajo del motor y del cliente (se regeneran con tools/fetch_sources.sh)
+/.work/
+
+# Binarios de terceros descargados (se regeneran con tools/fetch_vendor.sh; los hashes sí se versionan)
+/vendor/*
+!/vendor/SHA256SUMS
+
+# Salidas de build
+/dist/
+/out/
+node_modules/
+*.log

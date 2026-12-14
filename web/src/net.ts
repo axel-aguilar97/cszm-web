@@ -1,0 +1,109 @@
+// Red del motor en el navegador: implementa Module.zplNet (ver engine/platform/emscripten/zpl_web.c).
+// Un RTCDataChannel no confiable y sin orden lleva los paquetes UDP del juego hasta zpl-proxy,
+// que los reenvía a xashds. El motor cree que habla UDP con una IP:puerto cualquiera:
+// las respuestas se le entregan como si vinieran de la última dirección a la que envió.
+
+export interface ZplNet {
+  send(iSocket: number, bufData: Uint8Array<ArrayBuffer>, iAddr: number, iPort: number): number;
+  recv(iSocket: number): { data: Uint8Array; addr: number; port: number } | null;
+}
+
+export interface GameChannel {
+  net: ZplNet;
+  close(): void;
+  stats(): { sent: number; received: number; dropped: number };
+}
+
+const MAX_QUEUE = 1024; // paquetes en espera antes de descartar (UDP también descarta)
+const MAX_BUFFERED_BYTES = 256 * 1024; // si el canal se atrasa, descartar en vez de acumular latencia
+
+export async function openGameChannel(szSignalUrl: string, szToken = '', onLog?: (szLine: string) => void): Promise<GameChannel> {
+  const pc = new RTCPeerConnection();
+  const channel = pc.createDataChannel('game', { ordered: false, maxRetransmits: 0 });
+  channel.binaryType = 'arraybuffer';
+
+  const listQueue: Uint8Array[] = [];
+  let iLastSocket = -1;
+  let iLastAddr = 0;
+  let iLastPort = 0;
+  let iSent = 0;
+  let iReceived = 0;
+  let iDropped = 0;
+
+  channel.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+    iReceived++;
+    if (listQueue.length >= MAX_QUEUE) {
+      listQueue.shift();
+      iDropped++;
+    }
+    listQueue.push(new Uint8Array(event.data));
+  };
+
+  const opened = new Promise<void>((resolve, reject) => {
+    channel.onopen = () => resolve();
+    pc.onconnectionstatechange = () => {
+      onLog?.(`[net] estado WebRTC: ${pc.connectionState}`);
+      if (pc.connectionState === 'failed') reject(new Error('WebRTC falló (¿proxy y puerto UDP 8443 accesibles?)'));
+    };
+  });
+
+  // Oferta completa (sin trickle): se espera el fin de la recolección de candidatos
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise<void>((resolve) => {
+    if (pc.iceGatheringState === 'complete') return resolve();
+    const onChange = () => {
+      if (pc.iceGatheringState === 'complete') {
+        pc.removeEventListener('icegatheringstatechange', onChange);
+        resolve();
+      }
+    };
+    pc.addEventListener('icegatheringstatechange', onChange);
+    setTimeout(resolve, 2000); // sin STUN la recolección es inmediata; tope por las dudas
+  });
+
+  const response = await fetch(szSignalUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sdp: pc.localDescription!.sdp, type: 'offer', token: szToken }),
+  });
+  if (!response.ok) {
+    pc.close();
+    throw new Error(`Señalización rechazada: ${response.status} ${await response.text()}`);
+  }
+  await pc.setRemoteDescription(await response.json());
+
+  await Promise.race([
+    opened,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Timeout abriendo el canal de juego')), 10000)),
+  ]);
+  onLog?.('[net] canal de juego abierto');
+
+  const net: ZplNet = {
+    send(iSocket, bufData, iAddr, iPort) {
+      if (channel.readyState !== 'open') return -1;
+      iLastSocket = iSocket;
+      iLastAddr = iAddr;
+      iLastPort = iPort;
+      if (channel.bufferedAmount > MAX_BUFFERED_BYTES) {
+        iDropped++;
+        return bufData.length; // como UDP: se "envió" pero se perdió
+      }
+      channel.send(bufData);
+      iSent++;
+      return bufData.length;
+    },
+    recv(iSocket) {
+      if (iSocket !== iLastSocket || listQueue.length === 0) return null;
+      return { data: listQueue.shift()!, addr: iLastAddr, port: iLastPort };
+    },
+  };
+
+  return {
+    net,
+    close() {
+      channel.close();
+      pc.close();
+    },
+    stats: () => ({ sent: iSent, received: iReceived, dropped: iDropped }),
+  };
+}

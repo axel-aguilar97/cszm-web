@@ -1,0 +1,21 @@
+# Imagen builder de WebAssembly: emsdk fijado (versions.env -> EMSDK_VERSION)
+ARG EMSDK_VERSION=7.0.5
+FROM emscripten/emsdk:${EMSDK_VERSION}
+RUN apt-get update && apt-get install -y --no-install-recommends \
+		python3 cmake ninja-build pkg-config git \
+	&& rm -rf /var/lib/apt/lists/*
+# Precalentar la caché de puertos de Emscripten que usa el motor (SDL2)
+RUN embuilder build sdl2 --pic
+WORKDIR /src
+
+# ZPL Web: Emscripten 7.0.5 con MAIN_MODULE + ASYNCIFY=1 activa DYNCALLS pero el JS no ve
+# los dynCall_* exportados y reemplaza callbacks (mouse, teclado...) por abort().
+# Si el dynCall no figura como exportado, se usa la tabla directamente (getWasmTableEntry),
+# igual que un build sin DYNCALLS; esos callbacks de eventos no duermen (no usan Asyncify).
+# El compilador JS usa la copia empaquetada dist/modules-*.mjs (y src/parseTools.mjs por las dudas).
+RUN cd /emsdk/upstream/emscripten \
+	&& for f in dist/modules-*.mjs src/parseTools.mjs; do \
+		sed -i -E 's/^([[:space:]]*)if \(DYNCALLS\) \{$/\1if (DYNCALLS \&\& hasExportedSymbol(`dynCall_${sig}`)) {/' "$f"; \
+	done \
+	&& grep -q 'if (DYNCALLS && hasExportedSymbol' dist/modules-*.mjs \
+	&& rm -rf cache/js_output

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Arma los directorios del juego en cada arranque:
+#   /game/valve, /game/cstrike  -> recursos de Valve montados en solo lectura (assets/ local)
+#   /opt/zpl/overlay            -> ReGameDLL, addons, configs y plugins propios (encima)
+set -euo pipefail
+
+szInstall=/opt/xashds
+
+for szGame in valve cstrike; do
+	if [[ ! -f "/game/$szGame/liblist.gam" ]]; then
+		echo "Falta /game/$szGame (montar assets/$szGame en solo lectura)" >&2
+		exit 1
+	fi
+	rm -rf "${szInstall:?}/$szGame"
+	mkdir -p "$szInstall/$szGame"
+	# Árbol de enlaces simbólicos: no copia 700 MB en cada arranque
+	cp -rs "/game/$szGame/." "$szInstall/$szGame/"
+done
+
+# El overlay reemplaza los enlaces por archivos reales (copia, no enlace)
+cp -r --remove-destination /opt/zpl/overlay/. "$szInstall/"
+# Algunos tar traen directorios sin permiso de escritura/ejecución (ej. yapb/data/train)
+chmod -R u+rwX "$szInstall/cstrike/addons"
+mkdir -p "$szInstall/cstrike/logs" "$szInstall/cstrike/addons/amxmodx/logs"
+
+szBinary="$szInstall/xash"
+[[ -x "$szBinary" ]] || szBinary="$(find "$szInstall" -maxdepth 1 -type f -perm -u+x -name 'xash*' | head -n1)"
+echo "Iniciando $szBinary $*"
+exec "$szBinary" -dedicated -game cstrike -port 27015 "$@"

@@ -1,0 +1,42 @@
+diff --git a/sdk_includes/public/build.h b/sdk_includes/public/build.h
+index b92c51e..6be405e 100644
+--- a/sdk_includes/public/build.h
++++ b/sdk_includes/public/build.h
+@@ -62,6 +62,7 @@ Then you can use another oneliner to query all variables:
+ #undef XASH_BIG_ENDIAN
+ #undef XASH_DOS4GW
+ #undef XASH_E2K
++#undef XASH_EMSCRIPTEN
+ #undef XASH_FREEBSD
+ #undef XASH_HAIKU
+ #undef XASH_HURD
+@@ -142,6 +143,8 @@ Then you can use another oneliner to query all variables:
+ 		#define XASH_NSWITCH 1
+ 	#elif defined __vita__
+ 		#define XASH_PSVITA 1
++	#elif defined __EMSCRIPTEN__ // ZPL Web: soporte web restaurado
++		#define XASH_EMSCRIPTEN 1
+ 	#elif defined __wasi__
+ 		#define XASH_WASI 1
+ 	#elif defined __sun__
+diff --git a/sdk_includes/public/buildenums.h b/sdk_includes/public/buildenums.h
+index c91f5e6..1a852f2 100644
+--- a/sdk_includes/public/buildenums.h
++++ b/sdk_includes/public/buildenums.h
+@@ -61,6 +61,7 @@ For more information, please refer to <http://unlicense.org/>
+ #define PLATFORM_PSP        18
+ #define PLATFORM_IOS    	19
+ #define PLATFORM_PS4        20
++#define PLATFORM_EMSCRIPTEN 22 // mismo valor que library_suffix del motor
+ 
+ #if XASH_WIN32
+ 	#define XASH_PLATFORM PLATFORM_WIN32
+@@ -100,6 +101,8 @@ For more information, please refer to <http://unlicense.org/>
+ 	#define XASH_PLATFORM PLATFORM_PSP
+ #elif XASH_PS4
+ 	#define XASH_PLATFORM PLATFORM_PS4
++#elif XASH_EMSCRIPTEN
++	#define XASH_PLATFORM PLATFORM_EMSCRIPTEN
+ #else
+ 	#error
+ #endif

@@ -1,0 +1,93 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  background: #0b0d0c;
+  color: #d8e0da;
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+#canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  background: #000;
+  outline: none;
+}
+
+#overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.75rem;
+  background: radial-gradient(circle at 50% 40%, #16221a 0%, #0b0d0c 70%);
+  text-align: center;
+}
+
+#overlay.hidden {
+  display: none;
+}
+
+h1 {
+  margin: 0;
+  font-size: 2rem;
+  letter-spacing: 0.02em;
+}
+
+h1 span {
+  font-size: 1rem;
+  color: #7fbf8f;
+}
+
+#progress {
+  width: 22rem;
+}
+
+#play {
+  font: inherit;
+  font-size: 1.1rem;
+  padding: 0.6rem 2.4rem;
+  border: 1px solid #7fbf8f;
+  border-radius: 6px;
+  background: #1c3324;
+  color: #e9f5ec;
+  cursor: pointer;
+}
+
+#play:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.hint {
+  font-size: 0.8rem;
+  color: #6f7b72;
+}
+
+#log {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 30vh;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  overflow: auto;
+  font: 12px/1.35 ui-monospace, Consolas, monospace;
+  background: rgb(0 0 0 / 0.6);
+  color: #b9c7bd;
+  pointer-events: none;
+  white-space: pre-wrap;
+}
+
+#log.hidden {
+  display: none;
+}

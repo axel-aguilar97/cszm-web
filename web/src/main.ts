@@ -1,0 +1,152 @@
+import './style.css';
+import { fetchCached, fetchManifest, type PackEntry } from './assetCache';
+import { BASE_DIR, createEngine, executeCommand, startEngine, type GameFile, type XashModule } from './engine';
+import { openGameChannel, type GameChannel } from './net';
+
+// El motor necesita una IP:puerto de destino; cualquiera sirve porque el DataChannel lleva todo al proxy.
+const GAME_SERVER_ADDRESS = '10.27.0.1:27015';
+
+// Archivos del motor/cliente (dist/engine). El tamaño solo se usa para la barra si falta content-length.
+const ENGINE_FILES: Array<{ url: string; path: string }> = [
+  { url: '/engine/filesystem_stdio.so', path: `${BASE_DIR}/filesystem_stdio.so` },
+  { url: '/engine/libref_gles3compat.so', path: `${BASE_DIR}/libref_gles3compat.so` },
+  { url: '/engine/valve/extras.pk3', path: `${BASE_DIR}/valve/extras.pk3` },
+  { url: '/engine/cstrike/cl_dlls/client_emscripten_wasm32.so', path: `${BASE_DIR}/cstrike/cl_dlls/client_emscripten_wasm32.so` },
+  { url: '/engine/cstrike/cl_dlls/menu_emscripten_wasm32.so', path: `${BASE_DIR}/cstrike/cl_dlls/menu_emscripten_wasm32.so` },
+  { url: '/engine/cstrike/extras.pk3', path: `${BASE_DIR}/cstrike/extras.pk3` },
+];
+
+const MAX_LOG_LINES = 400;
+
+const g_elCanvas = document.querySelector<HTMLCanvasElement>('#canvas')!;
+const g_elOverlay = document.querySelector<HTMLDivElement>('#overlay')!;
+const g_elStatus = document.querySelector<HTMLParagraphElement>('#status')!;
+const g_elProgress = document.querySelector<HTMLProgressElement>('#progress')!;
+const g_elPlay = document.querySelector<HTMLButtonElement>('#play')!;
+const g_elLog = document.querySelector<HTMLPreElement>('#log')!;
+
+let g_listLogLines: string[] = [];
+let g_engine: XashModule | null = null;
+let g_channel: GameChannel | null = null;
+
+function appendLog(szLine: string, bError: boolean): void {
+  (bError ? console.warn : console.log)(szLine);
+  g_listLogLines.push(szLine);
+  if (g_listLogLines.length > MAX_LOG_LINES) {
+    g_listLogLines = g_listLogLines.slice(-MAX_LOG_LINES);
+  }
+  g_elLog.textContent = g_listLogLines.join('\n');
+  g_elLog.scrollTop = g_elLog.scrollHeight;
+}
+
+function setStatus(szText: string): void {
+  g_elStatus.textContent = szText;
+}
+
+async function downloadAll(): Promise<GameFile[]> {
+  const manifest = await fetchManifest();
+  const listJobs: Array<{ url: string; path: string; size: number; persistent: boolean }> = [];
+
+  for (const file of ENGINE_FILES) {
+    listJobs.push({ ...file, size: 0, persistent: false });
+  }
+  const addPacks = (szGame: string, listPacks: PackEntry[]) => {
+    for (const pack of listPacks) {
+      listJobs.push({ url: `/packs/${pack.file}?v=${pack.hash}`, path: `${BASE_DIR}/${szGame}/${pack.file}`, size: pack.size, persistent: true });
+    }
+  };
+  addPacks('valve', manifest.valve);
+  addPacks('cstrike', manifest.cstrike);
+  for (const loose of manifest.loose) {
+    listJobs.push({ url: `/packs/${loose.file}?v=${loose.hash}`, path: `${BASE_DIR}/${loose.file}`, size: loose.size, persistent: true });
+  }
+
+  const iTotalBytes = listJobs.reduce((iSum, job) => iSum + job.size, 0) || 1;
+  const listLoaded = new Array<number>(listJobs.length).fill(0);
+  const updateProgress = () => {
+    const iLoaded = listLoaded.reduce((iSum, iValue) => iSum + iValue, 0);
+    g_elProgress.value = Math.min(1, iLoaded / iTotalBytes);
+    setStatus(`Descargando recursos… ${(iLoaded / 1048576).toFixed(1)} / ${(iTotalBytes / 1048576).toFixed(1)} MB`);
+  };
+
+  const listResults = await Promise.all(
+    listJobs.map(async (job, iIndex) => {
+      const bufData = await fetchCached(job.url, job.size, (iLoaded) => {
+        listLoaded[iIndex] = iLoaded;
+        updateProgress();
+      }, job.persistent);
+      return { path: job.path, data: bufData } satisfies GameFile;
+    }),
+  );
+  return listResults;
+}
+
+function buildArgs(): string[] {
+  const params = new URLSearchParams(location.search);
+  const listArgs = ['-game', 'cstrike', '-console', '-windowed'];
+  // ?dev: log de desarrollo del motor (imprime errores GL en cada frame: más lento)
+  if (params.has('dev')) {
+    listArgs.push('-dev', '1');
+  }
+  // Voz desactivada: si no, el navegador pide el micrófono al conectar (pendiente: activarla desde la UI)
+  listArgs.push('+voice_enable', '0');
+  if (g_channel && !params.has('noconnect')) {
+    listArgs.push('+connect', GAME_SERVER_ADDRESS);
+  }
+  listArgs.push('-width', String(window.innerWidth), '-height', String(window.innerHeight));
+  // Argumentos extra desde la URL para pruebas: ?args=+connect%20zpl
+  const szExtra = params.get('args');
+  if (szExtra) {
+    listArgs.push(...szExtra.split(' ').filter(Boolean));
+  }
+  return listArgs;
+}
+
+async function onPlayClick(): Promise<void> {
+  g_elPlay.disabled = true;
+  try {
+    setStatus('Descargando recursos…');
+    const listFiles = await downloadAll();
+
+    if (!new URLSearchParams(location.search).has('offline')) {
+      setStatus('Conectando con el servidor…');
+      g_channel = await openGameChannel('/rtc', '', (szLine) => appendLog(szLine, false));
+    }
+
+    setStatus('Iniciando motor…');
+    g_engine = await createEngine(g_elCanvas, listFiles, appendLog, g_channel?.net);
+    // depuración desde DevTools: zpl.cmd('status'), zpl.stats()
+    const engine = g_engine;
+    (window as unknown as { zpl: unknown }).zpl = {
+      engine,
+      cmd: (szCommand: string) => executeCommand(engine, szCommand),
+      stats: () => g_channel?.stats(),
+    };
+
+    g_elOverlay.classList.add('hidden');
+    g_elCanvas.focus();
+    startEngine(g_engine, buildArgs());
+  } catch (error) {
+    const szMessage = error instanceof Error ? error.message : String(error);
+    appendLog(`[shell] ${szMessage}`, true);
+    setStatus(`Error: ${szMessage}`);
+    g_elPlay.disabled = false;
+  }
+}
+
+// Ctrl+W (agacharse + adelante) cierra la pestaña: pedir confirmación mientras se juega
+window.addEventListener('beforeunload', (event) => {
+  if (g_engine) {
+    event.preventDefault();
+  }
+});
+
+// F1 muestra/oculta el log del motor
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'F1') {
+    g_elLog.classList.toggle('hidden');
+    event.preventDefault();
+  }
+});
+
+g_elPlay.addEventListener('click', () => void onPlayClick());

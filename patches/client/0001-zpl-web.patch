@@ -1,0 +1,27 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f1b7a31..9159c7e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -34,7 +34,8 @@ if(VITA)
+ 	add_compile_options(-fno-use-cxa-atexit)
+ endif()
+ 
+-if(NOT WIN32 AND NOT APPLE AND NOT VITA)
++# ZPL Web: los side modules de Emscripten resuelven símbolos contra el motor al cargarse
++if(NOT WIN32 AND NOT APPLE AND NOT VITA AND NOT EMSCRIPTEN)
+ 	add_link_options(-Wl,--no-undefined)
+ endif()
+ 
+diff --git a/common/interface.cpp b/common/interface.cpp
+index a13a9fd..2599a2c 100644
+--- a/common/interface.cpp
++++ b/common/interface.cpp
+@@ -14,7 +14,7 @@
+ #include <unistd.h>
+ #define VRTLD_LIBDL_COMPAT
+ #include <vrtld.h>
+-#elif XASH_APPLE == 1
++#elif XASH_APPLE == 1 || XASH_EMSCRIPTEN == 1 // ZPL Web: dlopen de Emscripten
+ #include <dlfcn.h>
+ #include <unistd.h>
+ #endif

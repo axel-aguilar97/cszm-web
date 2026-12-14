@@ -1,0 +1,12 @@
+# El contexto de Docker es la raíz del repo: dejar fuera lo pesado
+assets/
+dist/
+out/
+**/node_modules/
+**/.git
+prmopts/
+docs/
+
+# Directorios de build dentro de los clones de trabajo
+.work/*/build/
+.work/*/out/
