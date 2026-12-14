@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -100,6 +101,9 @@ func main() {
 	initAuth()
 	if isAuthEnabled() && g_szProxySecret == "" {
 		log.Fatalf("auth: con ZPL_AUTH_SECRET hace falta ZPL_PROXY_SECRET (la cuenta viaja a xashds firmada con él)")
+	}
+	if strings.HasPrefix(g_szProxySecret, "dev-local-only") && !isLocalUrl(g_szPublicUrl) {
+		log.Fatalf("auth: ZPL_PROXY_SECRET es la de desarrollo y el sitio no es local: definir una propia en server/.env")
 	}
 	mux.HandleFunc("POST /rtc", handleSignal)
 	registerAuthRoutes(mux)

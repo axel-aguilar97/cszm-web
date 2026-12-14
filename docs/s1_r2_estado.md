@@ -69,7 +69,7 @@ Parámetros de URL: `?dev` (log de desarrollo del motor), `?offline` (sin red, s
 
 ## Pendientes y problemas conocidos
 
-1. **Discord sin probar contra Discord real:** falta crear la app (client id/secret) y probar el ida y vuelta. Lo probado: sesión firmada, 401 sin sesión, authid `DEV_<nombre>`, `banid` exacto con kick y rechazo, `addip` por IP real.
+1. ~~Discord sin probar contra Discord real~~ **Probado (14/12):** login con la app real, sesión persistente al recargar, authid `DISCORD_<id>` en el juego, `banid ... kick` lo saca y lo rechaza al reconectar ("You are banned!"), `removeid` lo deja volver. El proxy ahora valida `ZPL_PUBLIC_URL` y rechaza `ZPL_PROXY_SECRET` de desarrollo fuera de local. Nota: el log de rcon del motor imprime la contraseña y basura de paquetes anteriores (bug de upstream).
 2. **Micrófono sin probar de punta a punta:** el panel de pruebas bloquea el micrófono. Probado: sin pedido de permiso al conectar, voz inicializada, rechazo del permiso manejado. Falta hablar entre dos navegadores en Chrome.
 3. **Rendimiento en otras máquinas:** medido solo en esta PC (pantalla de 240 Hz). Falta una PC modesta y una laptop con pantalla de 60 Hz.
 4. **Un único `GL_INVALID_ENUM` al arrancar** (`glGetIntegerv` de `GL_MAJOR_VERSION`/`GL_MINOR_VERSION`/`GL_MAX_TEXTURE_UNITS`, que la capa GL de Emscripten no conoce); se reporta como "while uploading *default". Inofensivo.

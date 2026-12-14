@@ -82,6 +82,9 @@ func initAuth() {
 	if len(szSecret) < 32 {
 		log.Fatalf("auth: ZPL_AUTH_SECRET debe tener al menos 32 caracteres")
 	}
+	if !isValidPublicUrl(g_szPublicUrl) {
+		log.Fatalf("auth: ZPL_PUBLIC_URL inválida (%q): tiene que ser http(s)://host[:puerto], ej. http://localhost:5173", g_szPublicUrl)
+	}
 	g_bufAuthSecret = []byte(szSecret)
 	log.Printf("auth: discord %v | dev %v | sitio %s", isDiscordEnabled(), g_bAuthDev, g_szPublicUrl)
 	// Las claves de desarrollo están en el repo (docker-compose.yml): nunca fuera de localhost
@@ -94,6 +97,14 @@ func initAuth() {
 	if g_bAuthDev {
 		log.Printf("auth: ATENCIÓN ZPL_AUTH_DEV=1: cualquiera puede entrar con el nombre que quiera. Nunca en producción.")
 	}
+}
+
+func isValidPublicUrl(szUrl string) bool {
+	parsed, err := url.Parse(szUrl)
+	if err != nil {
+		return false
+	}
+	return (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Hostname() != "" && parsed.Path == ""
 }
 
 func isLocalUrl(szUrl string) bool {
