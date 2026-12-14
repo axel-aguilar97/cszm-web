@@ -39,22 +39,27 @@ Cambio del 14/12/2026: la página pasa a ser la entrada al juego. El menú princ
 - **IP compartida:** un ban por IP alcanza a todos los que salen por esa IP (CGNAT de celulares, wifi públicas, cibers). Banear con Discord a los jugadores habituales y usar tiempos cortos para invitados.
 - Los ids de AMXX que guardan datos por authid (dg_accounts) no deben guardar progreso de `GUEST_*`: se pierde al reconectar.
 
-## Limpieza pendiente (no se usa o dejará de usarse)
+## Limpieza (14/12)
 
-Analizado el 14/12. No se borró nada todavía: queda para una pasada de limpieza.
+Hecho:
 
-| Qué | Dónde | Por qué sobra | Cuidado |
-|---|---|---|---|
-| Menú principal de mainui (Nueva partida, Buscar servidores, Configuración…) | `menu_emscripten_wasm32.so`, `mainui_cpp` | La página reemplaza inicio, opciones y salida | **mainui también dibuja los menús del juego** (compra, equipos, MOTD, cuadros de mensaje). No se puede quitar la biblioteca: solo dejar de usar su menú |
-| Traducción de mainui | `content/cstrike/resource/mainui_spanish.txt` | Casi todo es del menú principal | Mantener lo que usan los menús del juego y los cuadros de mensaje; recortar el resto |
-| Id por navegador | motor `identification.c` (web), `getBrowserId` / `XASH3D_WEB_ID` en `engine.ts` | El authid lo da el servidor (`GUEST_`/`DISCORD_`) | Verificar que nada en el cliente lo necesite antes de sacarlo |
-| Login de desarrollo | `ZPL_AUTH_DEV`, `/auth/dev`, botón "Entrar (prueba local)" | Ya no hace falta para jugar sin Discord | Útil para probar baneos de cuenta sin Discord: dejar hasta tener pruebas automáticas |
-| Campo `required` de `/auth/me` | `proxy/auth.go`, `web/src/auth.ts` | El login ya no es obligatorio | Siempre `false` |
-| Parámetros de prueba | `?offline`, `?args` (ya quitado), `?noconnect` (ya quitado), `?dev`, `?lang` | Solo depuración | `?lang=english` puede servir para comparar textos |
-| `-console` y el log de la página (F1) | `buildArgs`, `#log` | Depuración | La consola del motor (`~`) no se usa desde la página |
-| `zpl` en `window` | `main.ts` | Depuración (`zpl.cmd`, `zpl.stats`…) | Quitar o esconder detrás de `?dev` antes de publicar |
-| Plugin y HUD de prueba `ZPLTest` | `server/.../zpl_test.sma`, `cl_dll` (`MsgFunc_ZPLTest`, "Nivel N") | Era una prueba de mensajes al HUD | Reemplazar por el HUD real de ZPL |
-| Cuadros de mensaje de mainui al desconectar | `CL_ErrorMsg` → `UI_ShowMessageBox` | La página muestra el motivo | Inofensivos: la página recarga enseguida |
+| Qué | Cómo quedó |
+|---|---|
+| Id por navegador (`identification.c` web, `getBrowserId` / `XASH3D_WEB_ID`) | Quitado. El motor vuelve al comportamiento de upstream; el authid lo pone el servidor (`GUEST_`/`DISCORD_`) |
+| Campo `required` de `/auth/me` | Quitado (proxy y página) |
+| `?offline`, `?args`, `?noconnect` | Quitados |
+| `-console`, log de la página (F1) y `zpl` en DevTools | Solo con `?dev`. `?dev=2` agrega el log de desarrollo del motor (`-dev 1`, más lento). Los errores van siempre a la consola del navegador |
+| Plugin y HUD de prueba `ZPLTest` | Quitados (`plugins/zpl_test.sma`, `plugins.ini` y el parche de `cl_dll`) |
+
+Se mantiene, a propósito:
+
+| Qué | Por qué |
+|---|---|
+| mainui (`menu_emscripten_wasm32.so`) | Además del menú principal (que ya no se ve) dibuja menús del juego, MOTD y cuadros de mensaje. Solo se dejó de usar su menú principal |
+| `content/cstrike/resource/mainui_spanish.txt` | Hasta saber exactamente qué textos usan los menús del juego, recortarlo puede dejar textos en inglés. Revisar cuando se reemplacen los menús del juego |
+| Login de desarrollo (`ZPL_AUTH_DEV`) | Permite probar baneos de cuenta sin Discord. El proxy se niega a arrancar con él fuera de localhost |
+| `?lang=english` | Sirve para comparar textos con el original |
+| Cuadros de mensaje de mainui al desconectar | Inofensivos: la página recarga enseguida |
 
 ## Problemas vistos
 

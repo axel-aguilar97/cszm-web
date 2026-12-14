@@ -1,14 +1,13 @@
 // Sesión web (ver proxy/auth.go). El navegador no maneja tokens: la sesión es una cookie HttpOnly.
 
 export interface AuthState {
-  required: boolean; // false = login apagado en el proxy (cualquiera juega)
   logged: boolean;
-  account: string; // authid en el servidor: DISCORD_<id> o DEV_<nombre>
+  account: string; // authid en el servidor: DISCORD_<id> o DEV_<nombre> (sin sesión: invitado GUEST_<n>)
   name: string;
   providers: { discord: boolean; dev: boolean };
 }
 
-const AUTH_OFF: AuthState = { required: false, logged: false, account: '', name: '', providers: { discord: false, dev: false } };
+const AUTH_OFF: AuthState = { logged: false, account: '', name: '', providers: { discord: false, dev: false } };
 
 export async function getAuthState(): Promise<AuthState> {
   try {

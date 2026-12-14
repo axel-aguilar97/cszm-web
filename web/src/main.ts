@@ -30,6 +30,11 @@ const MUTE_KEY = 'zpl-muted';
 const EXIT_MESSAGE_KEY = 'zpl-exit-message';
 const MAX_LOG_LINES = 400;
 
+// ?dev: herramientas de depuración (consola del motor, log con F1, objeto zpl en DevTools).
+// ?dev=2 además prende el log de desarrollo del motor (imprime errores GL en cada frame: más lento).
+const g_szDevParam = new URLSearchParams(location.search).get('dev');
+const g_bDebug = g_szDevParam !== null;
+
 const g_elCanvas = document.querySelector<HTMLCanvasElement>('#canvas')!;
 const g_elHome = document.querySelector<HTMLElement>('#home')!;
 const g_elPlayForm = document.querySelector<HTMLFormElement>('#play-form')!;
@@ -60,10 +65,17 @@ let g_bUserLeft = false; // salió con "Salir al inicio": sin mensaje
 let g_szLastServerMessage = '';
 let g_auth: AuthState | null = null;
 
-// --- Log del motor (F1)
+// --- Log del motor (F1 con ?dev; los errores van siempre a la consola del navegador)
 
 function appendLog(szLine: string, bError: boolean): void {
-  (bError ? console.warn : console.log)(szLine);
+  if (bError) {
+    console.warn(szLine);
+  } else if (g_bDebug) {
+    console.log(szLine);
+  }
+  if (!g_bDebug) {
+    return;
+  }
   g_listLogLines.push(szLine);
   if (g_listLogLines.length > MAX_LOG_LINES) {
     g_listLogLines = g_listLogLines.slice(-MAX_LOG_LINES);
@@ -113,10 +125,8 @@ function buildStartupConfig(szNick: string): string {
     `name "${szNick}"`,
     ...allCommands(values, binds),
     ...volumeCommands(),
+    `connect ${GAME_SERVER_ADDRESS}`,
   ];
-  if (g_channel) {
-    listLines.push(`connect ${GAME_SERVER_ADDRESS}`);
-  }
   return listLines.join('\n') + '\n';
 }
 
@@ -161,9 +171,11 @@ function buildArgs(): string[] {
   const params = new URLSearchParams(location.search);
   // Idioma: español por defecto (content/cstrike/resource/mainui_spanish.txt); ?lang=english para el original
   const szLanguage = params.get('lang') === 'english' ? 'english' : 'spanish';
-  const listArgs = ['-game', 'cstrike', '-console', '-windowed', '-language', szLanguage];
-  // ?dev: log de desarrollo del motor (imprime errores GL en cada frame: más lento)
-  if (params.has('dev')) {
+  const listArgs = ['-game', 'cstrike', '-windowed', '-language', szLanguage];
+  if (g_bDebug) {
+    listArgs.push('-console');
+  }
+  if (g_szDevParam === '2') {
     listArgs.push('-dev', '1');
   }
   listArgs.push('-width', String(window.innerWidth), '-height', String(window.innerHeight));
@@ -264,33 +276,27 @@ async function startGame(): Promise<void> {
     setStatus('Descargando recursos…');
     const listFiles = await downloadAll();
 
-    if (!new URLSearchParams(location.search).has('offline')) {
-      setStatus('Conectando con el servidor…');
-      g_channel = await openGameChannel('/rtc', (szLine) => appendLog(szLine, false));
-    }
+    setStatus('Conectando con el servidor…');
+    g_channel = await openGameChannel('/rtc', (szLine) => appendLog(szLine, false));
     listFiles.push({ path: `${BASE_DIR}/cstrike/${STARTUP_CFG}`, data: new TextEncoder().encode(buildStartupConfig(szNick)) });
 
     setStatus('Iniciando el juego…');
-    g_engine = await createEngine(g_elCanvas, listFiles, appendLog, g_channel?.net, onEngineEvent);
+    g_engine = await createEngine(g_elCanvas, listFiles, appendLog, g_channel.net, onEngineEvent);
     const engine = g_engine;
-    // depuración desde DevTools: zpl.cmd('status'), zpl.stats(), zpl.frameStats(), zpl.voiceStats()
-    (window as unknown as { zpl: unknown }).zpl = {
-      engine,
-      cmd: (szCommand: string) => executeCommand(engine, szCommand),
-      stats: () => g_channel?.stats(),
-      frameStats: (iSeconds = 10) => measureFrames(engine, iSeconds),
-      voiceStats: () => getVoiceStats(engine),
-    };
+    if (g_bDebug) {
+      // depuración desde DevTools: zpl.cmd('status'), zpl.stats(), zpl.frameStats(), zpl.voiceStats()
+      (window as unknown as { zpl: unknown }).zpl = {
+        engine,
+        cmd: (szCommand: string) => executeCommand(engine, szCommand),
+        stats: () => g_channel?.stats(),
+        frameStats: (iSeconds = 10) => measureFrames(engine, iSeconds),
+        voiceStats: () => getVoiceStats(engine),
+      };
+    }
 
     setMicAllowed(engine, g_bMicAllowed);
     startEngine(engine, buildArgs());
-    setStatus(g_channel ? 'Entrando al servidor…' : 'Juego sin conexión (?offline).');
-    if (!g_channel) {
-      // sin servidor no hay evento "active": se muestra el motor tal cual (pruebas)
-      g_szState = 'playing';
-      document.body.classList.add('playing');
-      g_elHome.hidden = true;
-    }
+    setStatus('Entrando al servidor…');
   } catch (error) {
     const szMessage = error instanceof Error ? error.message : String(error);
     appendLog(`[web] ${szMessage}`, true);
@@ -464,7 +470,7 @@ function onKey(event: KeyboardEvent): void {
   const bTyping = event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement;
 
   if (event.type === 'keydown' && !bTyping) {
-    if (event.code === 'F1') {
+    if (event.code === 'F1' && g_bDebug) {
       g_elLog.classList.toggle('hidden');
       event.preventDefault();
     } else if (event.code === 'F2') {
@@ -557,6 +563,7 @@ g_elLogout.addEventListener('click', () => void logout().then(refreshAccount));
 
 // --- Inicio
 
+localStorage.removeItem('zpl-web-id'); // id por navegador de versiones anteriores: ya no se usa
 g_elNick.value = localStorage.getItem(NICK_KEY) ?? '';
 const szExitMessage = sessionStorage.getItem(EXIT_MESSAGE_KEY);
 if (szExitMessage) {

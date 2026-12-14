@@ -51,7 +51,7 @@ npm --prefix web run dev      # http://127.0.0.1:5173 -> "Jugar"
 
 En local el proxy arranca con el login de prueba (`ZPL_AUTH_DEV=1`): escribir un nombre y "Entrar".
 
-Parámetros de URL: `?dev` (log de desarrollo del motor), `?offline` (sin red, solo menú), `?noconnect` (abre el canal pero no conecta), `?args=+map%20x` (argumentos extra). En DevTools: `zpl.cmd('status')`, `zpl.stats()`, `await zpl.frameStats(10)` (tiempos de frame).
+Parámetros de URL: `?dev` (consola del motor, log con F1 y en DevTools `zpl.cmd('status')`, `zpl.stats()`, `await zpl.frameStats(10)`, `zpl.voiceStats()`), `?dev=2` (además log de desarrollo del motor), `?lang=english` (textos originales).
 
 ## Correcciones necesarias (todas en `patches/` o en el builder)
 
@@ -70,13 +70,13 @@ Parámetros de URL: `?dev` (log de desarrollo del motor), `?offline` (sin red, s
 ## Pendientes y problemas conocidos
 
 1. ~~Discord sin probar contra Discord real~~ **Probado (14/12):** login con la app real, sesión persistente al recargar, authid `DISCORD_<id>` en el juego, `banid ... kick` lo saca y lo rechaza al reconectar ("You are banned!"), `removeid` lo deja volver. El proxy ahora valida `ZPL_PUBLIC_URL` y rechaza `ZPL_PROXY_SECRET` de desarrollo fuera de local. Nota: el log de rcon del motor imprime la contraseña y basura de paquetes anteriores (bug de upstream).
-2. **Micrófono:** probado de punta a punta (14/12) con un tono sintético en lugar del micrófono y `voice_loopback 1` (el servidor devuelve la voz al mismo jugador, por el mismo camino que a los demás): ~36 paquetes/s enviados y ~43.400 muestras/s recibidas y decodificadas (44,1 kHz en tiempo real, sin pérdidas). `zpl.voiceStats()` en la consola del navegador muestra los contadores. Falta solo oírlo con un micrófono real entre dos personas.
+2. **Micrófono:** probado de punta a punta (14/12) con un tono sintético en lugar del micrófono y `voice_loopback 1` (el servidor devuelve la voz al mismo jugador, por el mismo camino que a los demás): ~36 paquetes/s enviados y ~43.400 muestras/s recibidas y decodificadas (44,1 kHz en tiempo real, sin pérdidas). `zpl.voiceStats()` en la consola del navegador (con `?dev`) muestra los contadores. Falta solo oírlo con un micrófono real entre dos personas.
 3. **Rendimiento en otras máquinas:** medido solo en esta PC (pantalla de 240 Hz). Falta una PC modesta y una laptop con pantalla de 60 Hz.
 4. **Un único `GL_INVALID_ENUM` al arrancar** (`glGetIntegerv` de `GL_MAJOR_VERSION`/`GL_MINOR_VERSION`/`GL_MAX_TEXTURE_UNITS`, que la capa GL de Emscripten no conoce); se reporta como "while uploading *default". Inofensivo: se deja así para no tocar el renderer.
 5. **Overviews** (`overviews/`) excluidos de los paquetes para ahorrar 19 MB: el radar usa valores por defecto.
 6. **Recursos de Valve:** se descargan ~198 MB la primera vez (después quedan en caché). Siguen siendo solo locales; el sitio no puede publicarse con ellos.
 7. **Menú en español (14/12):** `content/cstrike/resource/mainui_spanish.txt` (archivo propio, sí va al repo; `tools/pack_assets.py` lo empaqueta en `cstrike-zpl.pk3`) y el motor arranca con `-language spanish` (`?lang=english` para el original). Se carga encima del inglés: lo que no está traducido queda en inglés. Los botones del menú principal (Console, Training...) son imágenes de Valve y no se traducen. En consola quedan avisos inofensivos por `gameui_spanish`, `valve_spanish` y `cstrike_spanish`, que no existen.
-8. Prueba de carga con jugadores reales (probado: 2 navegadores a la vez). El HUD del cliente ya dibuja el mensaje `ZPLTest` ("Nivel N" arriba al centro, `say /nivel`); ya no aparece `No pfn ZPLTest`.
+8. Prueba de carga con jugadores reales (probado: 2 navegadores a la vez). La prueba de mensajes propios al HUD (`ZPLTest`) funcionó y se quitó en la limpieza; el HUD real de ZPL usará el mismo camino.
 9. **Mapas:** `server/overlay/cstrike/mapcycle.txt` limita la rotación a `de_dust2`, el único mapa empaquetado. Sin él, el servidor pasaba a `de_airstrip` y el navegador fallaba con "Could not load model maps/de_airstrip.bsp". Para agregar un mapa: sumarlo al mapcycle y a `pack_assets.py`.
 10. **`RuntimeError: remainder by zero` (WASM):** visto al apretar Escape después de `togglemenu` y de nuevo (14/12) al salir del servidor, las dos veces al abrirse el menú principal de mainui. Con el inicio web el motor ya no vuelve a ese menú (la página recarga). Detalle en `docs/s1_r2_inicio_web.md`.
 11. **Inicio web, invitados, opciones y limpieza pendiente:** ver `docs/s1_r2_inicio_web.md`.

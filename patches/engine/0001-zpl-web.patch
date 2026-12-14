@@ -98,46 +98,6 @@ index 57b4dadf..05687490 100644
  	if( !gameui.hInstance )
  	{
  		if( !fActive )
-diff --git a/engine/client/identification.c b/engine/client/identification.c
-index dd28842e..5cafa1fc 100644
---- a/engine/client/identification.c
-+++ b/engine/client/identification.c
-@@ -572,6 +572,17 @@ static bloomfilter_t ID_GenerateRawId( void )
- 		value |= BloomFilter_Process( data, sizeof( data ));
- 		count ++;
- 	}
-+#endif
-+#if XASH_EMSCRIPTEN
-+	{
-+		// ZPL Web: sin hardware visible, el shell da un id aleatorio persistente por navegador
-+		const char *szWebId = getenv( "XASH3D_WEB_ID" );
-+		if( szWebId && ID_VerifyHEX( szWebId ))
-+		{
-+			value |= BloomFilter_ProcessStr( szWebId );
-+			count++;
-+		}
-+	}
- #endif
- 	return value;
- }
-@@ -633,6 +644,17 @@ static uint ID_CheckRawId( bloomfilter_t filter )
- 		value = 0;
- 	}
- #endif
-+#if XASH_EMSCRIPTEN
-+	{
-+		const char *szWebId = getenv( "XASH3D_WEB_ID" );
-+		if( szWebId && ID_VerifyHEX( szWebId ))
-+		{
-+			value = BloomFilter_ProcessStr( szWebId );
-+			count += (filter & value) == value;
-+			value = 0;
-+		}
-+	}
-+#endif
- #if XASH_PSVITA
- 	{
- 		char data[16];
 diff --git a/engine/client/sound/voice.c b/engine/client/sound/voice.c
 index c44345d0..6d5d4792 100644
 --- a/engine/client/sound/voice.c
