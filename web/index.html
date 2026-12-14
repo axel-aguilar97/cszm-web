@@ -3,30 +3,81 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ZPL Web — DEV</title>
+  <title>Zombie Plague Levels</title>
 </head>
 <body>
   <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
 
-  <div id="overlay">
-    <h1>Zombie Plague Levels <span>Web · DEV</span></h1>
-    <p id="status">Listo para cargar.</p>
-    <progress id="progress" max="1" value="0"></progress>
-    <div id="account" hidden>
-      <p id="account-name"></p>
-      <button id="discord-login" type="button" hidden>Entrar con Discord</button>
-      <form id="dev-login" hidden>
-        <input id="dev-name" placeholder="nombre de prueba" maxlength="24" pattern="[a-z0-9_]+" autocomplete="off" />
-        <button type="submit">Entrar (prueba local)</button>
-      </form>
-      <button id="logout" type="button" class="link" hidden>Cerrar sesión</button>
-    </div>
-    <label class="mic"><input id="mic" type="checkbox" /> Usar micrófono en el chat de voz (F2 en el juego)</label>
-    <button id="play" type="button" hidden>Jugar</button>
-    <p class="hint">Solo uso local: los recursos son de tu copia de CS 1.6.</p>
+  <!-- Barra superior izquierda: pantalla completa, silencio y menú -->
+  <div id="toolbar" class="toolbar">
+    <button id="btn-fullscreen" class="icon-button" type="button" title="Pantalla completa (mantené Esc para salir)" aria-label="Pantalla completa">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+    </button>
+    <button id="btn-mute" class="icon-button" type="button" title="Silenciar el juego" aria-label="Silenciar el juego" aria-pressed="false">
+      <svg class="when-sound" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" /></svg>
+      <svg class="when-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM16 9l5 6M21 9l-5 6" /></svg>
+    </button>
+    <button id="btn-menu" class="icon-button" type="button" title="Menú" aria-label="Menú">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+    </button>
   </div>
 
-  <pre id="log" aria-live="polite"></pre>
+  <!-- Arriba a la derecha: cuenta (opcional) -->
+  <div id="account" class="account">
+    <span id="account-name">Invitado</span>
+    <button id="discord-login" class="link" type="button" hidden>Iniciar sesión</button>
+    <button id="dev-login" class="link" type="button" hidden>Entrar (prueba local)</button>
+    <button id="logout" class="link" type="button" hidden>Cerrar sesión</button>
+  </div>
+
+  <!-- Inicio -->
+  <main id="home" class="screen">
+    <h1>Zombie Plague Levels</h1>
+    <p class="tagline">Jugá desde el navegador, sin descargar nada.</p>
+    <form id="play-form" class="play-form" autocomplete="off">
+      <input id="nick" maxlength="31" placeholder="Tu nombre en el juego" spellcheck="false" aria-label="Nombre en el juego" />
+      <button id="play" type="submit">Jugar</button>
+    </form>
+    <p id="status" class="status" aria-live="polite"></p>
+    <progress id="progress" max="1" value="0" hidden></progress>
+    <div class="home-links">
+      <button id="home-options" class="link" type="button">Opciones del juego</button>
+    </div>
+    <p class="hint">Podés jugar como invitado. Con Discord tus datos quedan asociados a tu cuenta.</p>
+    <p class="hint small">Solo uso local: los recursos son de tu copia de CS 1.6.</p>
+  </main>
+
+  <!-- Menú en partida (Escape o botón de menú) -->
+  <div id="game-menu" class="modal" hidden>
+    <div class="menu-card">
+      <p class="menu-title">Menú</p>
+      <button id="menu-resume" class="primary" type="button">Volver al juego</button>
+      <div class="menu-grid">
+        <button id="menu-options" type="button">Opciones</button>
+        <button id="menu-fullscreen" type="button">Pantalla completa</button>
+      </div>
+      <button id="menu-leave" class="danger" type="button">Salir al inicio</button>
+    </div>
+  </div>
+
+  <!-- Opciones -->
+  <div id="options" class="modal" hidden>
+    <div class="options-card" role="dialog" aria-labelledby="options-title">
+      <nav id="options-nav" class="options-nav">
+        <p class="menu-title">Opciones</p>
+      </nav>
+      <section class="options-body">
+        <h2 id="options-title"></h2>
+        <div id="options-list" class="options-list"></div>
+        <div class="options-actions">
+          <button id="options-reset" type="button">Restablecer</button>
+          <button id="options-done" class="primary" type="button">Listo</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <pre id="log" class="hidden" aria-live="polite"></pre>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

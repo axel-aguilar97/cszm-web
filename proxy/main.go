@@ -4,7 +4,8 @@
 // El proxy abre un socket UDP propio por jugador hacia xashds y copia paquetes en ambos sentidos.
 //
 // Señalización (sin trickle): POST /rtc  {"sdp": "...", "type": "offer"}  ->  {"sdp": "...", "type": "answer"}
-// Con login activo (ver auth.go) /rtc exige la cookie de sesión; una sesión de juego por cuenta.
+// El login (ver auth.go) es opcional: con cookie de sesión se juega con la cuenta (una sesión de juego por
+// cuenta); sin ella, como invitado (con tope de sesiones por IP).
 //
 // Variables de entorno:
 //
@@ -13,6 +14,7 @@
 //	ZPL_ICE_PORT      puerto UDP único para todo el tráfico WebRTC (default 8443)
 //	ZPL_PUBLIC_IP     IP que se anuncia a los navegadores (default "127.0.0.1", desarrollo local)
 //	ZPL_MAX_SESSIONS  límite de jugadores simultáneos (default 64)
+//	ZPL_MAX_GUESTS_PER_IP  partidas de invitado a la vez desde una misma IP (default 4)
 //	ZPL_PROXY_SECRET  secreto compartido con xashds (sv_zpl_proxy_secret) para informar IP real y cuenta
 //	(login: ver auth.go)
 package main
@@ -57,6 +59,11 @@ var (
 	g_accountMutex    sync.Mutex
 	g_accountSessions = map[string]accountSession{}
 	g_iNextSessionId  atomic.Uint64
+
+	// Invitados (sin login): tope de sesiones a la vez por IP, para que nadie llene el servidor solo
+	g_iMaxGuestsPerIp int
+	g_guestMutex      sync.Mutex
+	g_guestsByIp      = map[string]int{}
 )
 
 type accountSession struct {
@@ -91,6 +98,10 @@ func main() {
 		log.Fatalf("ZPL_MAX_SESSIONS inválido: %v", err)
 	}
 	g_iMaxSessions = int64(iMaxSessions)
+	g_iMaxGuestsPerIp, err = strconv.Atoi(getEnv("ZPL_MAX_GUESTS_PER_IP", "4"))
+	if err != nil || g_iMaxGuestsPerIp < 1 {
+		log.Fatalf("ZPL_MAX_GUESTS_PER_IP inválido")
+	}
 
 	g_api, err = createApi(iIcePort, szPublicIp)
 	if err != nil {
@@ -144,28 +155,36 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "oferta inválida", http.StatusBadRequest)
 		return
 	}
+	// El login es opcional: con sesión el jugador entra con su cuenta (authid DISCORD_<id>),
+	// sin sesión entra como invitado (xashds le da GUEST_<n> y solo se lo puede banear por IP)
 	szAccount := ""
-	if isAuthEnabled() {
-		sess, bOk := getRequestSession(r)
-		if !bOk {
-			http.Error(w, "iniciá sesión para jugar", http.StatusUnauthorized)
-			return
-		}
+	if sess, bOk := getRequestSession(r); bOk {
 		szAccount = sess.Account
-	}
-	if g_iSessionCount.Add(1) > g_iMaxSessions {
-		g_iSessionCount.Add(-1)
-		http.Error(w, "servidor lleno", http.StatusServiceUnavailable)
-		return
 	}
 
 	szHttpIp, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		szHttpIp = r.RemoteAddr
 	}
+	if szAccount == "" && !acquireGuest(szHttpIp) {
+		http.Error(w, "demasiadas partidas de invitado desde tu conexión: iniciá sesión con Discord", http.StatusTooManyRequests)
+		return
+	}
+	if g_iSessionCount.Add(1) > g_iMaxSessions {
+		g_iSessionCount.Add(-1)
+		if szAccount == "" {
+			releaseGuest(szHttpIp)
+		}
+		http.Error(w, "servidor lleno", http.StatusServiceUnavailable)
+		return
+	}
+
 	szAnswer, err := createSession(offer.Sdp, r.RemoteAddr, szHttpIp, szAccount)
 	if err != nil {
 		g_iSessionCount.Add(-1)
+		if szAccount == "" {
+			releaseGuest(szHttpIp)
+		}
 		log.Printf("[%s] error de sesión: %v", r.RemoteAddr, err)
 		http.Error(w, "no se pudo crear la sesión", http.StatusInternalServerError)
 		return
@@ -206,6 +225,13 @@ func createSession(szOfferSdp, szRemote, szHttpIp, szAccount string) (string, er
 		closeSession = func(szReason string) {
 			closeGame(szReason)
 			unregisterAccountSession(szAccount, iSessionId)
+		}
+	} else {
+		closeGame := closeSession
+		var releaseOnce sync.Once
+		closeSession = func(szReason string) {
+			closeGame(szReason)
+			releaseOnce.Do(func() { releaseGuest(szHttpIp) })
 		}
 	}
 
@@ -335,6 +361,26 @@ func buildOutOfBand(szCommand string) []byte {
 }
 
 // Una cuenta juega en una sola pestaña: la sesión nueva cierra la anterior (que el servidor desconecta con zpldrop)
+func acquireGuest(szIp string) bool {
+	g_guestMutex.Lock()
+	defer g_guestMutex.Unlock()
+	if g_guestsByIp[szIp] >= g_iMaxGuestsPerIp {
+		return false
+	}
+	g_guestsByIp[szIp]++
+	return true
+}
+
+func releaseGuest(szIp string) {
+	g_guestMutex.Lock()
+	defer g_guestMutex.Unlock()
+	if g_guestsByIp[szIp] <= 1 {
+		delete(g_guestsByIp, szIp)
+		return
+	}
+	g_guestsByIp[szIp]--
+}
+
 func registerAccountSession(szAccount string, closeSession func(string)) uint64 {
 	iSessionId := g_iNextSessionId.Add(1)
 

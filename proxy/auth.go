@@ -203,7 +203,7 @@ func handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(map[string]any{
-		"required":  isAuthEnabled(),
+		"required":  false, // el login es opcional: sin sesión se juega como invitado
 		"logged":    bLogged,
 		"account":   sess.Account,
 		"name":      sess.Name,

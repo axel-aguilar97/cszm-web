@@ -55,6 +55,7 @@ interface XashModuleConfig {
   print(szText: string): void;
   printErr(szText: string): void;
   zplNet?: ZplNet; // red del motor (zpl_web.c lee Module.zplNet)
+  zplOnEvent?: EngineEventHandler; // eventos del motor (zpl_web.c: zplWebEvent)
   preRun: Array<(module: XashModule) => void>;
 }
 
@@ -63,6 +64,9 @@ declare global {
     Xash3D?: (config: XashModuleConfig) => Promise<XashModule>;
   }
 }
+
+// "active" (entró a la partida), "disconnected", "error" (mensaje del servidor), "menu" (Escape en partida)
+export type EngineEventHandler = (szName: string, szText: string) => void;
 
 export interface GameFile {
   path: string; // ruta absoluta en el FS virtual
@@ -90,6 +94,7 @@ export async function createEngine(
   listFiles: GameFile[],
   onLog: (szLine: string, bError: boolean) => void,
   zplNet?: ZplNet,
+  onEvent?: EngineEventHandler,
 ): Promise<XashModule> {
   await loadScript('/engine/xash.js');
   if (!window.Xash3D) {
@@ -102,6 +107,7 @@ export async function createEngine(
     print: (szText) => onLog(szText, false),
     printErr: (szText) => onLog(szText, true),
     zplNet,
+    zplOnEvent: onEvent,
     preRun: [
       (module) => {
         module.ENV.XASH3D_BASEDIR = BASE_DIR;
@@ -145,6 +151,11 @@ export interface VoiceStats {
 export function getVoiceStats(module: XashModule): VoiceStats {
   const getStat = (iWhich: number) => module.ccall('zplVoiceGetStat', 'number', ['number'], [iWhich]) as number;
   return { iSentPackets: getStat(0), iRecvSamples: getStat(1), bMicOpen: getStat(2) !== 0 };
+}
+
+// true si el jugador está jugando (no en consola, chat ni menús del juego como el de compra)
+export function isInGame(module: XashModule): boolean {
+  return module.ccall('zplWebIsInGame', 'number', [], []) === 1;
 }
 
 export function executeCommand(module: XashModule, szCommand: string): void {
