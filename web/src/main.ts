@@ -94,7 +94,9 @@ async function downloadAll(): Promise<GameFile[]> {
 
 function buildArgs(): string[] {
   const params = new URLSearchParams(location.search);
-  const listArgs = ['-game', 'cstrike', '-console', '-windowed'];
+  // Idioma del menú: español por defecto (content/cstrike/resource/mainui_spanish.txt); ?lang=english para el original
+  const szLanguage = params.get('lang') === 'english' ? 'english' : 'spanish';
+  const listArgs = ['-game', 'cstrike', '-console', '-windowed', '-language', szLanguage];
   // ?dev: log de desarrollo del motor (imprime errores GL en cada frame: más lento)
   if (params.has('dev')) {
     listArgs.push('-dev', '1');

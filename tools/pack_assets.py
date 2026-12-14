@@ -4,6 +4,7 @@ Salida en dist/packs/:
   valve-core.pk3      -> valve/ sin lo que CS no usa (mapas y música de HL, overviews...)
   cstrike-core.pk3    -> cstrike/ sin mapas ni binarios
   map-<nombre>.pk3    -> cada mapa pedido (bsp + res/txt/wad propios si existen)
+  <juego>-zpl.pk3     -> archivos propios del proyecto (content/<juego>/, sí van al repo)
   <juego>/liblist.gam -> sueltos: el motor detecta cada juego por este archivo en disco
   manifest.json       -> archivos, tamaños y hash corto (para versionar la caché del navegador)
 
@@ -17,6 +18,7 @@ from pathlib import Path
 
 g_szRoot = Path(__file__).resolve().parent.parent
 g_szAssets = g_szRoot / "assets"
+g_szContent = g_szRoot / "content"
 g_szOut = g_szRoot / "dist" / "packs"
 
 # Carpetas/archivos (relativos a cada juego) que no se empaquetan en el core
@@ -58,6 +60,15 @@ def collectGame(szGame):
     return listFiles
 
 
+def collectContent(szGame):
+    """Archivos propios (no de Valve) en content/<juego>/."""
+    pathBase = g_szContent / szGame
+    if not pathBase.is_dir():
+        return []
+    return [(pathFile, pathFile.relative_to(pathBase).as_posix())
+            for pathFile in pathBase.rglob("*") if pathFile.is_file()]
+
+
 def collectMap(szMap):
     pathMaps = g_szAssets / "cstrike" / "maps"
     listFiles = []
@@ -87,6 +98,10 @@ def main():
     dictManifest["cstrike"].append(writePack("cstrike-core.pk3", collectGame("cstrike")))
     for szMap in listMaps:
         dictManifest["cstrike"].append(writePack(f"map-{szMap}.pk3", collectMap(szMap)))
+    for szGame in ("valve", "cstrike"):
+        listContent = collectContent(szGame)
+        if listContent:
+            dictManifest[szGame].append(writePack(f"{szGame}-zpl.pk3", listContent))
 
     (g_szOut / "manifest.json").write_text(json.dumps(dictManifest, indent=2), encoding="utf-8")
     print("manifest.json escrito")
