@@ -135,6 +135,18 @@ export function setMicAllowed(module: XashModule, bAllowed: boolean): void {
   module.ccall('zplVoiceSetMicAllowed', null, ['number'], [bAllowed ? 1 : 0]);
 }
 
+export interface VoiceStats {
+  iSentPackets: number;
+  iRecvSamples: number;
+  bMicOpen: boolean;
+}
+
+// Contadores de voz del motor: paquetes enviados, muestras recibidas y si el micrófono está abierto
+export function getVoiceStats(module: XashModule): VoiceStats {
+  const getStat = (iWhich: number) => module.ccall('zplVoiceGetStat', 'number', ['number'], [iWhich]) as number;
+  return { iSentPackets: getStat(0), iRecvSamples: getStat(1), bMicOpen: getStat(2) !== 0 };
+}
+
 export function executeCommand(module: XashModule, szCommand: string): void {
   module.ccall('zplExecuteCommand', null, ['string'], [szCommand]);
 }

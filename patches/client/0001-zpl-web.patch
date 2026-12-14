@@ -12,6 +12,86 @@ index f1b7a31..9159c7e 100644
  	add_link_options(-Wl,--no-undefined)
  endif()
  
+diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
+index 9ae956c..8819f2b 100644
+--- a/cl_dll/hud.cpp
++++ b/cl_dll/hud.cpp
+@@ -299,6 +299,7 @@ void CHud :: Init( void )
+ 	HOOK_MESSAGE( gHUD, SetFOV );
+ 	HOOK_MESSAGE( gHUD, Concuss );
+ 	HOOK_MESSAGE( gHUD, ServerName );
++	HOOK_MESSAGE( gHUD, ZPLTest );
+ 	HOOK_MESSAGE( gHUD, ShadowIdx );
+ 
+ 	gEngfuncs.pfnHookUserMsg( "ADStop", __MsgFunc_ADStop );
+@@ -382,6 +383,7 @@ void CHud :: Init( void )
+ 	m_flTime = 1.0;
+ 	m_iNoConsolePrint = 0;
+ 	m_szServerName[0] = 0;
++	m_iZplLevel = -1;
+ 
+ 
+ 
+diff --git a/cl_dll/hud.h b/cl_dll/hud.h
+index 0047462..8c94297 100644
+--- a/cl_dll/hud.h
++++ b/cl_dll/hud.h
+@@ -1103,6 +1103,7 @@ public:
+ 	CHudMsgFunc(Concuss);
+ 	CHudMsgFunc(ShadowIdx);
+ 	CHudMsgFunc(ServerName);
++	CHudMsgFunc(ZPLTest); // ZPL Web: nivel de prueba enviado por plugins/zpl_test.sma
+ 
+ 	CHudMsgFunc(Fog);
+ 
+@@ -1121,6 +1122,7 @@ public:
+ 	int m_HUD_number_0;
+ 
+ 	char m_szServerName[64];
++	int m_iZplLevel; // ZPL Web: último nivel recibido en ZPLTest (-1 = ninguno)
+ 
+ 	int m_WhiteTex;
+ 
+diff --git a/cl_dll/hud_msg.cpp b/cl_dll/hud_msg.cpp
+index cfd9b37..fe9e81e 100644
+--- a/cl_dll/hud_msg.cpp
++++ b/cl_dll/hud_msg.cpp
+@@ -166,6 +166,14 @@ int CHud::MsgFunc_ShadowIdx(const char *pszName, int iSize, void *pbuf)
+ 	return 1;
+ }
+ 
++// ZPL Web: mensaje propio del servidor con el nivel del jugador (un byte)
++int CHud::MsgFunc_ZPLTest( const char *name, int size, void *buf )
++{
++	BufferReader reader( name, buf, size );
++	m_iZplLevel = reader.ReadByte();
++	return 1;
++}
++
+ int CHud::MsgFunc_ServerName( const char *name, int size, void *buf )
+ {
+ 	BufferReader reader( name, buf, size );
+diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
+index 9901bba..adff3c5 100644
+--- a/cl_dll/hud_redraw.cpp
++++ b/cl_dll/hud_redraw.cpp
+@@ -122,6 +122,16 @@ int CHud :: Redraw( float flTime, int intermission )
+ 		m_Scoreboard.Draw( flTime );
+ 	}
+ 
++	// ZPL Web: nivel recibido por el mensaje ZPLTest, arriba al centro (a la izquierda está el radar)
++	if( m_pCvarDraw->value && !intermission && !( m_iHideHUDDisplay & HIDEHUD_ALL ) && m_iZplLevel >= 0 )
++	{
++		char szLevel[32];
++		int iWidth, iHeight;
++		snprintf( szLevel, sizeof( szLevel ), "Nivel %d", m_iZplLevel );
++		DrawUtils::ConsoleStringSize( szLevel, &iWidth, &iHeight );
++		DrawUtils::DrawHudString( ( ScreenWidth - iWidth ) / 2, 8, ScreenWidth, szLevel, 255, 160, 0 );
++	}
++
+ 	// are we in demo mode? do we need to draw the logo in the top corner?
+ 	if (m_iLogo)
+ 	{
 diff --git a/cl_dll/particleman/CFrustum.cpp b/cl_dll/particleman/CFrustum.cpp
 index fcf11f6..e66c372 100644
 --- a/cl_dll/particleman/CFrustum.cpp

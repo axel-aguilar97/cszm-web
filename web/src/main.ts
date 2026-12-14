@@ -1,6 +1,6 @@
 import './style.css';
 import { fetchCached, fetchManifest, type PackEntry } from './assetCache';
-import { BASE_DIR, createEngine, executeCommand, setMicAllowed, startEngine, type GameFile, type XashModule } from './engine';
+import { BASE_DIR, createEngine, executeCommand, getVoiceStats, setMicAllowed, startEngine, type GameFile, type XashModule } from './engine';
 import { openGameChannel, type GameChannel } from './net';
 import { devLogin, getAuthState, logout, startDiscordLogin } from './auth';
 
@@ -152,6 +152,8 @@ async function onPlayClick(): Promise<void> {
       stats: () => g_channel?.stats(),
       // Tiempo de trabajo del motor por vuelta del bucle (ms) y vueltas por segundo
       frameStats: (iSeconds = 10) => measureFrames(engine, iSeconds),
+      // Voz: paquetes enviados, muestras recibidas, micrófono abierto
+      voiceStats: () => getVoiceStats(engine),
     };
 
     setMicAllowed(engine, g_bMicAllowed);

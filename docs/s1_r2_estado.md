@@ -70,10 +70,10 @@ Parámetros de URL: `?dev` (log de desarrollo del motor), `?offline` (sin red, s
 ## Pendientes y problemas conocidos
 
 1. ~~Discord sin probar contra Discord real~~ **Probado (14/12):** login con la app real, sesión persistente al recargar, authid `DISCORD_<id>` en el juego, `banid ... kick` lo saca y lo rechaza al reconectar ("You are banned!"), `removeid` lo deja volver. El proxy ahora valida `ZPL_PUBLIC_URL` y rechaza `ZPL_PROXY_SECRET` de desarrollo fuera de local. Nota: el log de rcon del motor imprime la contraseña y basura de paquetes anteriores (bug de upstream).
-2. **Micrófono sin probar de punta a punta:** el panel de pruebas bloquea el micrófono. Probado: sin pedido de permiso al conectar, voz inicializada, rechazo del permiso manejado. Falta hablar entre dos navegadores en Chrome.
+2. **Micrófono:** probado de punta a punta (14/12) con un tono sintético en lugar del micrófono y `voice_loopback 1` (el servidor devuelve la voz al mismo jugador, por el mismo camino que a los demás): ~36 paquetes/s enviados y ~43.400 muestras/s recibidas y decodificadas (44,1 kHz en tiempo real, sin pérdidas). `zpl.voiceStats()` en la consola del navegador muestra los contadores. Falta solo oírlo con un micrófono real entre dos personas.
 3. **Rendimiento en otras máquinas:** medido solo en esta PC (pantalla de 240 Hz). Falta una PC modesta y una laptop con pantalla de 60 Hz.
-4. **Un único `GL_INVALID_ENUM` al arrancar** (`glGetIntegerv` de `GL_MAJOR_VERSION`/`GL_MINOR_VERSION`/`GL_MAX_TEXTURE_UNITS`, que la capa GL de Emscripten no conoce); se reporta como "while uploading *default". Inofensivo.
+4. **Un único `GL_INVALID_ENUM` al arrancar** (`glGetIntegerv` de `GL_MAJOR_VERSION`/`GL_MINOR_VERSION`/`GL_MAX_TEXTURE_UNITS`, que la capa GL de Emscripten no conoce); se reporta como "while uploading *default". Inofensivo: se deja así para no tocar el renderer.
 5. **Overviews** (`overviews/`) excluidos de los paquetes para ahorrar 19 MB: el radar usa valores por defecto.
 6. **Recursos de Valve:** se descargan ~198 MB la primera vez (después quedan en caché). Siguen siendo solo locales; el sitio no puede publicarse con ellos.
-7. **`mainui_english.txt`** faltante (algunos textos del menú sin traducir).
-8. Prueba de carga con jugadores reales (probado: 2 navegadores a la vez), y HUD de cs16-client para el mensaje `ZPLTest` (hoy: `CL_ParseUserMessage: No pfn ZPLTest`).
+7. **`mainui_english.txt`** faltante: solo un aviso en consola. Los textos del menú en inglés ya están dentro del propio menú, así que no falta ninguno. Un archivo `mainui_spanish.txt` serviría para traducir el menú al español.
+8. Prueba de carga con jugadores reales (probado: 2 navegadores a la vez). El HUD del cliente ya dibuja el mensaje `ZPLTest` ("Nivel N" arriba al centro, `say /nivel`); ya no aparece `No pfn ZPLTest`.

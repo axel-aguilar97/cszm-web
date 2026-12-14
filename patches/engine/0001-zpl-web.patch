@@ -39,7 +39,7 @@ index dd28842e..5cafa1fc 100644
  	{
  		char data[16];
 diff --git a/engine/client/sound/voice.c b/engine/client/sound/voice.c
-index c44345d0..69a246db 100644
+index c44345d0..6d5d4792 100644
 --- a/engine/client/sound/voice.c
 +++ b/engine/client/sound/voice.c
 @@ -21,6 +21,9 @@ GNU General Public License for more details.
@@ -52,7 +52,53 @@ index c44345d0..69a246db 100644
  
  voice_state_t voice = { 0 };
  
-@@ -1132,6 +1135,30 @@ void Voice_Idle( double frametime )
+@@ -34,6 +37,12 @@ static CVAR_DEFINE_AUTO( voice_inputfromfile, "0", FCVAR_PRIVILEGED, "input voic
+ 
+ static void Voice_StartChannel( uint samples, byte *data, int entnum );
+ 
++#if XASH_EMSCRIPTEN
++// ZPL Web: contadores para comprobar la voz desde la consola del navegador (zpl.voiceStats())
++static int g_iZplVoiceSentPackets = 0;
++static int g_iZplVoiceRecvSamples = 0;
++#endif
++
+ /*
+ ===============================================================================
+ 
+@@ -1012,7 +1021,12 @@ void Voice_AddIncomingData( int ent, const byte *data, uint size, uint frames )
+ 	}
+ 
+ 	if( samples > 0 )
++	{
++#if XASH_EMSCRIPTEN
++		g_iZplVoiceRecvSamples += samples;
++#endif
+ 		Voice_StartChannel( samples, voice.decompress_buffer, ent );
++	}
+ }
+ 
+ /*
+@@ -1042,6 +1056,9 @@ void CL_AddVoiceToDatagram( void )
+ 			MSG_BeginClientCmd( &cls.datagram, clc_voicedata );
+ 			MSG_WriteShort( &cls.datagram, packet_size );
+ 			MSG_WriteBytes( &cls.datagram, voice.compress_buffer, packet_size );
++#if XASH_EMSCRIPTEN
++			g_iZplVoiceSentPackets++;
++#endif
+ 		}
+ 		return;
+ 	}
+@@ -1057,6 +1074,9 @@ void CL_AddVoiceToDatagram( void )
+ 		MSG_WriteByte( &cls.datagram, frames );
+ 		MSG_WriteShort( &cls.datagram, size );
+ 		MSG_WriteBytes( &cls.datagram, voice.compress_buffer, size );
++#if XASH_EMSCRIPTEN
++		g_iZplVoiceSentPackets++;
++#endif
+ 	}
+ }
+ 
+@@ -1132,6 +1152,42 @@ void Voice_Idle( double frametime )
  	Voice_StatusTimeout( &voice.local, VOICE_LOOPBACK_INDEX, frametime );
  }
  
@@ -78,12 +124,24 @@ index c44345d0..69a246db 100644
 +		voice.device_opened = VoiceCapture_Init();
 +	}
 +}
++
++// 0: paquetes de voz enviados, 1: muestras de voz recibidas y decodificadas, 2: micrófono abierto
++EMSCRIPTEN_KEEPALIVE int zplVoiceGetStat( int iWhich )
++{
++	switch( iWhich )
++	{
++	case 0: return g_iZplVoiceSentPackets;
++	case 1: return g_iZplVoiceRecvSamples;
++	case 2: return voice.device_opened ? 1 : 0;
++	default: return 0;
++	}
++}
 +#endif
 +
  /*
  =========================
  Voice_Init
-@@ -1174,10 +1201,17 @@ qboolean Voice_Init( const char *pszCodecName, int quality, qboolean preinit )
+@@ -1174,10 +1230,17 @@ qboolean Voice_Init( const char *pszCodecName, int quality, qboolean preinit )
  		return false;
  	}
  
