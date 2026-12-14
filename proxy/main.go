@@ -3,7 +3,8 @@
 // Cada navegador abre un PeerConnection con un DataChannel no confiable ("game").
 // El proxy abre un socket UDP propio por jugador hacia xashds y copia paquetes en ambos sentidos.
 //
-// Señalización (sin trickle): POST /rtc  {"sdp": "...", "type": "offer", "token": "..."}  ->  {"sdp": "...", "type": "answer"}
+// Señalización (sin trickle): POST /rtc  {"sdp": "...", "type": "offer"}  ->  {"sdp": "...", "type": "answer"}
+// Con login activo (ver auth.go) /rtc exige la cookie de sesión; una sesión de juego por cuenta.
 //
 // Variables de entorno:
 //
@@ -11,9 +12,9 @@
 //	ZPL_HTTP_ADDR     escucha HTTP de señalización (default ":8080")
 //	ZPL_ICE_PORT      puerto UDP único para todo el tráfico WebRTC (default 8443)
 //	ZPL_PUBLIC_IP     IP que se anuncia a los navegadores (default "127.0.0.1", desarrollo local)
-//	ZPL_TOKEN         si no está vacío, se exige en cada /rtc (stub hasta tener cuentas web)
 //	ZPL_MAX_SESSIONS  límite de jugadores simultáneos (default 64)
-//	ZPL_PROXY_SECRET  secreto compartido con xashds (sv_zpl_proxy_secret) para informar la IP real
+//	ZPL_PROXY_SECRET  secreto compartido con xashds (sv_zpl_proxy_secret) para informar IP real y cuenta
+//	(login: ver auth.go)
 package main
 
 import (
@@ -46,17 +47,25 @@ var g_bufOutOfBand = []byte{0xff, 0xff, 0xff, 0xff}
 
 var (
 	g_szGameServer  string
-	g_szToken       string
 	g_szProxySecret string
 	g_iMaxSessions  int64
 	g_iSessionCount atomic.Int64
 	g_api           *webrtc.API
+
+	// Una sesión de juego por cuenta: entrar de nuevo cierra la anterior
+	g_accountMutex    sync.Mutex
+	g_accountSessions = map[string]accountSession{}
+	g_iNextSessionId  atomic.Uint64
 )
 
+type accountSession struct {
+	iId          uint64
+	closeSession func(string)
+}
+
 type signalMessage struct {
-	Sdp   string `json:"sdp"`
-	Type  string `json:"type"`
-	Token string `json:"token,omitempty"`
+	Sdp  string `json:"sdp"`
+	Type string `json:"type"`
 }
 
 func getEnv(szKey, szDefault string) string {
@@ -68,7 +77,6 @@ func getEnv(szKey, szDefault string) string {
 
 func main() {
 	g_szGameServer = getEnv("ZPL_GAME_SERVER", "xashds:27015")
-	g_szToken = os.Getenv("ZPL_TOKEN")
 	g_szProxySecret = os.Getenv("ZPL_PROXY_SECRET")
 	szHttpAddr := getEnv("ZPL_HTTP_ADDR", ":8080")
 	szPublicIp := getEnv("ZPL_PUBLIC_IP", "127.0.0.1")
@@ -89,7 +97,12 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
+	initAuth()
+	if isAuthEnabled() && g_szProxySecret == "" {
+		log.Fatalf("auth: con ZPL_AUTH_SECRET hace falta ZPL_PROXY_SECRET (la cuenta viaja a xashds firmada con él)")
+	}
 	mux.HandleFunc("POST /rtc", handleSignal)
+	registerAuthRoutes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("ok"))
 	})
@@ -127,9 +140,14 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "oferta inválida", http.StatusBadRequest)
 		return
 	}
-	if g_szToken != "" && offer.Token != g_szToken {
-		http.Error(w, "token inválido", http.StatusUnauthorized)
-		return
+	szAccount := ""
+	if isAuthEnabled() {
+		sess, bOk := getRequestSession(r)
+		if !bOk {
+			http.Error(w, "iniciá sesión para jugar", http.StatusUnauthorized)
+			return
+		}
+		szAccount = sess.Account
 	}
 	if g_iSessionCount.Add(1) > g_iMaxSessions {
 		g_iSessionCount.Add(-1)
@@ -141,7 +159,7 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		szHttpIp = r.RemoteAddr
 	}
-	szAnswer, err := createSession(offer.Sdp, r.RemoteAddr, szHttpIp)
+	szAnswer, err := createSession(offer.Sdp, r.RemoteAddr, szHttpIp, szAccount)
 	if err != nil {
 		g_iSessionCount.Add(-1)
 		log.Printf("[%s] error de sesión: %v", r.RemoteAddr, err)
@@ -153,7 +171,7 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(signalMessage{Sdp: szAnswer, Type: "answer"})
 }
 
-func createSession(szOfferSdp, szRemote, szHttpIp string) (string, error) {
+func createSession(szOfferSdp, szRemote, szHttpIp, szAccount string) (string, error) {
 	pc, err := g_api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return "", err
@@ -177,6 +195,14 @@ func createSession(szOfferSdp, szRemote, szHttpIp string) (string, error) {
 			g_iSessionCount.Add(-1)
 			log.Printf("[%s] sesión cerrada: %s (activas: %d)", szRemote, szReason, g_iSessionCount.Load())
 		})
+	}
+	if szAccount != "" {
+		iSessionId := registerAccountSession(szAccount, closeSession)
+		closeGame := closeSession
+		closeSession = func(szReason string) {
+			closeGame(szReason)
+			unregisterAccountSession(szAccount, iSessionId)
+		}
 	}
 
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
@@ -202,11 +228,15 @@ func createSession(szOfferSdp, szRemote, szHttpIp string) (string, error) {
 			udpMutex.Lock()
 			udpConn = conn
 			if g_szProxySecret != "" {
-				bufRealIp = buildOutOfBand(realIpCommand + " " + g_szProxySecret + " " + szRealIp)
+				szCommand := realIpCommand + " " + g_szProxySecret + " " + szRealIp
+				if szAccount != "" {
+					szCommand += " " + szAccount // authid en xashds
+				}
+				bufRealIp = buildOutOfBand(szCommand)
 				conn.Write(bufRealIp)
 			}
 			udpMutex.Unlock()
-			log.Printf("[%s] canal abierto -> %s via %s, ip real %s (activas: %d)", szRemote, g_szGameServer, conn.LocalAddr(), szRealIp, g_iSessionCount.Load())
+			log.Printf("[%s] canal abierto -> %s via %s, ip real %s, cuenta %q (activas: %d)", szRemote, g_szGameServer, conn.LocalAddr(), szRealIp, szAccount, g_iSessionCount.Load())
 			go pumpUdpToChannel(conn, dc, func() { closeSession("udp inactivo") })
 		})
 		dc.OnMessage(func(msg webrtc.DataChannelMessage) {
@@ -298,4 +328,28 @@ func getPeerIp(pc *webrtc.PeerConnection, szFallback string) string {
 
 func buildOutOfBand(szCommand string) []byte {
 	return append(append([]byte{}, g_bufOutOfBand...), szCommand+"\n"...)
+}
+
+// Una cuenta juega en una sola pestaña: la sesión nueva cierra la anterior (que el servidor desconecta con zpldrop)
+func registerAccountSession(szAccount string, closeSession func(string)) uint64 {
+	iSessionId := g_iNextSessionId.Add(1)
+
+	g_accountMutex.Lock()
+	previous, bHadPrevious := g_accountSessions[szAccount]
+	g_accountSessions[szAccount] = accountSession{iId: iSessionId, closeSession: closeSession}
+	g_accountMutex.Unlock()
+
+	if bHadPrevious {
+		previous.closeSession("la misma cuenta entró desde otra pestaña")
+	}
+	return iSessionId
+}
+
+// Al cerrarse, sacarla del mapa solo si sigue siendo la vigente
+func unregisterAccountSession(szAccount string, iSessionId uint64) {
+	g_accountMutex.Lock()
+	defer g_accountMutex.Unlock()
+	if current, bOk := g_accountSessions[szAccount]; bOk && current.iId == iSessionId {
+		delete(g_accountSessions, szAccount)
+	}
 }

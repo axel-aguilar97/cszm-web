@@ -15,6 +15,7 @@ services:
       # Secreto proxy <-> servidor para la IP real. Valor de desarrollo: en producción definir
       # ZPL_PROXY_SECRET en server/.env (ignorado por git) con un valor aleatorio largo.
       ZPL_PROXY_SECRET: "${ZPL_PROXY_SECRET:-dev-local-only}"
+      ZPL_RCON_PASSWORD: "${ZPL_RCON_PASSWORD:-}"   # vacío = rcon apagado
     volumes:
       # Recursos de Valve: solo lectura, nunca dentro de la imagen
       - ../assets/valve:/game/valve:ro
@@ -34,7 +35,13 @@ services:
       ZPL_GAME_SERVER: "xashds:27015"
       ZPL_ICE_PORT: "8443"
       ZPL_PUBLIC_IP: "127.0.0.1"   # desarrollo local; en producción, la IP pública del host
-      ZPL_TOKEN: ""                # stub: vacío = sin verificación
+      # Login (proxy/auth.go). En producción, en server/.env: ZPL_AUTH_SECRET largo y aleatorio,
+      # DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET, ZPL_PUBLIC_URL=https://... y ZPL_AUTH_DEV=0.
+      ZPL_AUTH_SECRET: "${ZPL_AUTH_SECRET:-dev-local-only-auth-secret-not-for-production}"
+      ZPL_PUBLIC_URL: "${ZPL_PUBLIC_URL:-http://localhost:5173}"
+      DISCORD_CLIENT_ID: "${DISCORD_CLIENT_ID:-}"
+      DISCORD_CLIENT_SECRET: "${DISCORD_CLIENT_SECRET:-}"
+      ZPL_AUTH_DEV: "${ZPL_AUTH_DEV:-1}"   # login sin Discord: el proxy lo rechaza fuera de localhost
       ZPL_PROXY_SECRET: "${ZPL_PROXY_SECRET:-dev-local-only}"
     networks: [zplnet]
     ports:

@@ -11,6 +11,6 @@ export default defineConfig({
     strictPort: true,
     host: '127.0.0.1',
     // Señalización WebRTC -> zpl-proxy (docker compose, publicado solo en loopback)
-    proxy: { '/rtc': 'http://127.0.0.1:8080' },
+    proxy: { '/rtc': 'http://127.0.0.1:8080', '/auth': 'http://127.0.0.1:8080' },
   },
 });

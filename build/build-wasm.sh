@@ -11,7 +11,8 @@ iJobs="$(nproc)"
 
 buildEngine() {
 	cd /src/engine
-	CC=emcc CXX=em++ AR=emar RANLIB=emranlib \
+	# LINKFLAGS -O3: wasm-opt también en los side modules del motor (ref, filesystem)
+	CC=emcc CXX=em++ AR=emar RANLIB=emranlib LINKFLAGS="-O3" \
 		python3 ./waf configure -T release -o /build/engine --disable-werror
 	python3 ./waf build -j"$iJobs"
 	python3 ./waf install --destdir=/build/engine-install
@@ -28,8 +29,8 @@ buildClient() {
 		-DCMAKE_BUILD_TYPE=Release \
 		-DBUILD_SERVER=OFF -DBUILD_CLIENT=ON -DBUILD_MAINUI=ON -DMAINUI_USE_STB=ON \
 		-DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-		-DCMAKE_SHARED_LINKER_FLAGS="-sSIDE_MODULE=1" \
-		-DCMAKE_MODULE_LINKER_FLAGS="-sSIDE_MODULE=1"
+		-DCMAKE_SHARED_LINKER_FLAGS="-sSIDE_MODULE=1 -O3" \
+		-DCMAKE_MODULE_LINKER_FLAGS="-sSIDE_MODULE=1 -O3"
 	cmake --build /build/client -j"$iJobs"
 	cmake --install /build/client --prefix /build/client-install
 	mkdir -p /dist/cstrike

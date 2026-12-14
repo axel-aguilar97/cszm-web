@@ -91,3 +91,57 @@ h1 span {
 #log.hidden {
   display: none;
 }
+
+#account {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+}
+
+#account[hidden], #account [hidden], #play[hidden] {
+  display: none;
+}
+
+#account p {
+  margin: 0;
+}
+
+#discord-login, #dev-login button {
+  font: inherit;
+  padding: 0.5rem 1.4rem;
+  border: 1px solid #5865f2;
+  border-radius: 6px;
+  background: #2b2f6b;
+  color: #eef;
+  cursor: pointer;
+}
+
+#dev-login {
+  display: flex;
+  gap: 0.4rem;
+}
+
+#dev-login input {
+  font: inherit;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #3a463d;
+  border-radius: 6px;
+  background: #121714;
+  color: inherit;
+}
+
+button.link {
+  font: inherit;
+  font-size: 0.85rem;
+  border: none;
+  background: none;
+  color: #7fbf8f;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.mic {
+  font-size: 0.9rem;
+  color: #aab7ad;
+  cursor: pointer;
+}

@@ -30,5 +30,8 @@ listExtra=()
 if [[ -n "${ZPL_PROXY_SECRET:-}" ]]; then
 	listExtra+=(+sv_zpl_proxy_secret "$ZPL_PROXY_SECRET")
 fi
-echo "Iniciando $szBinary $* (IP real por proxy: $([[ ${#listExtra[@]} -gt 0 ]] && echo si || echo no))"
+bProxy=$([[ ${#listExtra[@]} -gt 0 ]] && echo si || echo no)
+# rcon (también llega por el proxy desde la consola del juego); no se imprime
+listExtra+=(+rcon_password "${ZPL_RCON_PASSWORD:-}")
+echo "Iniciando $szBinary $* (IP real por proxy: $bProxy, rcon: $([[ -n ${ZPL_RCON_PASSWORD:-} ]] && echo si || echo no))"
 exec "$szBinary" -dedicated -game cstrike -port 27015 "${listExtra[@]}" "$@"

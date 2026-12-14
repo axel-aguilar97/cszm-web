@@ -12,7 +12,17 @@
     <h1>Zombie Plague Levels <span>Web · DEV</span></h1>
     <p id="status">Listo para cargar.</p>
     <progress id="progress" max="1" value="0"></progress>
-    <button id="play" type="button">Jugar</button>
+    <div id="account" hidden>
+      <p id="account-name"></p>
+      <button id="discord-login" type="button" hidden>Entrar con Discord</button>
+      <form id="dev-login" hidden>
+        <input id="dev-name" placeholder="nombre de prueba" maxlength="24" pattern="[a-z0-9_]+" autocomplete="off" />
+        <button type="submit">Entrar (prueba local)</button>
+      </form>
+      <button id="logout" type="button" class="link" hidden>Cerrar sesión</button>
+    </div>
+    <label class="mic"><input id="mic" type="checkbox" /> Usar micrófono en el chat de voz (F2 en el juego)</label>
+    <button id="play" type="button" hidden>Jugar</button>
     <p class="hint">Solo uso local: los recursos son de tu copia de CS 1.6.</p>
   </div>
 

@@ -106,6 +106,8 @@ export async function createEngine(
       (module) => {
         module.ENV.XASH3D_BASEDIR = BASE_DIR;
         module.ENV.LD_LIBRARY_PATH = BASE_DIR;
+        // SDL no debe ceder en cada swap: el motor ya cede una vez por vuelta con requestAnimationFrame (zpl_web.c)
+        module.ENV.SDL_EMSCRIPTEN_ASYNCIFY = '0';
         module.ENV.XASH3D_WEB_ID = getBrowserId(); // ver client/identification.c (parche ZPL Web)
         for (const file of listFiles) {
           const [szDir, szName] = splitPath(file.path);
@@ -128,6 +130,11 @@ export function startEngine(module: XashModule, listArgs: string[]): void {
 }
 
 // Encola un comando de consola del motor (zplExecuteCommand en zpl_web.c).
+// Habilita o no el micrófono en el motor (client/sound/voice.c, parche ZPL Web)
+export function setMicAllowed(module: XashModule, bAllowed: boolean): void {
+  module.ccall('zplVoiceSetMicAllowed', null, ['number'], [bAllowed ? 1 : 0]);
+}
+
 export function executeCommand(module: XashModule, szCommand: string): void {
   module.ccall('zplExecuteCommand', null, ['string'], [szCommand]);
 }

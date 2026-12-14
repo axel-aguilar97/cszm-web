@@ -15,15 +15,24 @@ Navegador (127.0.0.1:5173)                          Docker (red zplnet)
 
 - **Motor (C):** `engine/platform/emscripten/zpl_web.c` crea sockets UDP virtuales; `net_ws.c` redirige `sendto`/`recvfrom` a ese puente solo en Emscripten. También exporta `zplExecuteCommand` (consola desde JS).
 - **Shell (`web/src/net.ts`):** DataChannel `game` no confiable y sin orden (`maxRetransmits: 0`). El motor cree que habla UDP con `10.27.0.1:27015`: cualquier IP sirve, el canal lleva todo al proxy.
-- **Proxy (`proxy/main.go`):** señalización HTTP sin trickle, todo el ICE por **un solo puerto UDP** (8443, ICE-lite), un socket UDP por jugador hacia xashds, cupo máximo y token opcional (stub).
+- **Proxy (`proxy/main.go`):** señalización HTTP sin trickle, todo el ICE por **un solo puerto UDP** (8443, ICE-lite), un socket UDP por jugador hacia xashds y cupo máximo.
 - **IP real (`engine/server/sv_zplweb.c`, solo xashds):** antes de cada `getchallenge`/`connect` el proxy manda `zplrealip <secreto> <ip>` desde el socket del jugador. Con `sv_zpl_proxy_secret` igual al `ZPL_PROXY_SECRET` del proxy, el servidor:
   - pasa la IP real a `ClientConnect` (la ven ReGameDLL, AMXX `get_user_ip`, geoip y el log `connected, address`);
   - identifica a cada jugador del proxy por IP:puerto (antes, dos jugadores web con la misma IP y `qport` se pisaban el slot);
-  - aplica los límites por IP (rate limit, `sv_connect_max_per_ip`) sobre la IP real.
-- **Slot libre al cerrar la pestaña:** al cerrarse el canal WebRTC el proxy manda `zpldrop <secreto>` y xashds desconecta al jugador en el acto (con `ClientDisconnect`), en vez de esperar `sv_timeout`.
-- **Authid por navegador:** el shell genera un id aleatorio de 128 bits guardado en `localStorage` (`zpl-web-id`) y lo pasa como `XASH3D_WEB_ID`; el motor deriva de él el `ID_<hash>`. Distinto por navegador, estable entre visitas; borrar los datos del sitio da un authid nuevo. No es una cuenta: el mod sigue necesitando login propio.
-- **`client_disconnected` en xashds (`plugins/zpl_web_compat.sma`):** AMXX 1.10 solo dispara `client_disconnected`/`client_remove` si puede enganchar `SV_DropClient` (ReHLDS o gamedata), y en xashds no puede. 50 de los 65 plugins de ZPL usan `client_disconnected` para guardar datos. El plugin de compatibilidad, primero en `plugins.ini`, toma `client_disconnect` (que sí llega) y despacha `client_disconnected` en todos los plugins y `client_remove` en el frame siguiente. Cvar `zpl_web_disconnect_compat` (1 por defecto).
+  - aplica los límites por IP (rate limit, `sv_connect_max_per_ip`) y `addip` sobre la IP real.
   La IP sale del par ICE seleccionado (dirección UDP real del navegador). Un cliente no puede enviar `zplrealip` a través del proxy. Secreto de desarrollo: `dev-local-only`; en producción definir `ZPL_PROXY_SECRET` en `server/.env` (ignorado por git).
+- **Slot libre al cerrar la pestaña:** al cerrarse el canal WebRTC el proxy manda `zpldrop <secreto>` y xashds desconecta al jugador en el acto (con `ClientDisconnect`), en vez de esperar `sv_timeout`.
+- **Cuentas con Discord (`proxy/auth.go`):** para jugar hay que iniciar sesión. El proxy hace el OAuth de Discord (scope `identify`) y guarda una sesión firmada con HMAC en una cookie `HttpOnly` (7 días); el navegador nunca ve un token. `POST /rtc` sin sesión devuelve 401. Una cuenta juega en una sola pestaña (entrar de nuevo cierra la anterior).
+  - El id de la cuenta viaja a xashds dentro de `zplrealip` (firmado con el secreto) y pasa a ser el **authid**: `DISCORD_<id>`. Lo ven ReGameDLL, AMXX (`get_user_authid`), dg_accounts y los logs.
+  - **Baneos por cuenta:** `banid <min> DISCORD_<id> [kick]` (y `amx_ban`, que lo usa) banea la cuenta aunque cambie de IP o navegador, comparando el id exacto. `writeid` lo guarda en `banned.cfg`.
+  - **Baneos por IP real:** `addip` compara contra la IP real del jugador (antes, contra la del proxy) y lo saca si está conectado. Cuidado: una IP puede ser compartida (CGNAT, wifi públicas).
+  - Desarrollo: `ZPL_AUTH_DEV=1` agrega un login sin Discord (`DEV_<nombre>`); el proxy se niega a arrancar con eso si `ZPL_PUBLIC_URL` no es local.
+  - Configuración de producción: `server/.env.example`. Hay que crear la app en el portal de Discord y registrar `ZPL_PUBLIC_URL/auth/discord/callback` como redirect.
+- **Authid de respaldo por navegador:** sin login (proxy con el login apagado) el motor usa un id aleatorio de `localStorage` (`XASH3D_WEB_ID`). No sirve para baneos: se borra con los datos del sitio.
+- **rcon:** apagado salvo que se defina `ZPL_RCON_PASSWORD`. Llega por el proxy desde la consola del juego (`rcon_address 10.27.0.1:27015` si no estás conectado). xashds no tiene puertos públicos. Ojo: el log del servidor registra la línea de rcon completa, contraseña incluida (comportamiento de upstream).
+- **Bucle principal sincronizado con la pantalla:** cada vuelta del motor cede hasta el próximo `requestAnimationFrame` (`zplWebWaitFrame`). Antes cedía con `setTimeout(0)` en cada swap y entre frames esperaba girando. Con la pestaña oculta usa `setTimeout` (el navegador lo frena, pero la red sigue). Detalle y números en `docs/s1_r2_mediciones.md`.
+- **Voz:** escuchar está siempre activo (no pide permisos). El micrófono solo se abre si el jugador lo habilita: casilla antes de jugar o **F2** en el juego (ahí el navegador pide el permiso). Se habla con la tecla de voz del juego (K). Desactivarlo libera el micrófono en el acto.
+- **`client_disconnected` en xashds (`plugins/zpl_web_compat.sma`):** AMXX 1.10 solo dispara `client_disconnected`/`client_remove` si puede enganchar `SV_DropClient` (ReHLDS o gamedata), y en xashds no puede. 50 de los 65 plugins de ZPL usan `client_disconnected` para guardar datos. El plugin de compatibilidad, primero en `plugins.ini`, toma `client_disconnect` (que sí llega) y despacha `client_disconnected` en todos los plugins y `client_remove` en el frame siguiente. Cvar `zpl_web_disconnect_compat` (1 por defecto).
 
 ## Cómo correrlo (local)
 
@@ -40,7 +49,9 @@ python tools/pack_assets.py de_dust2
 npm --prefix web run dev      # http://127.0.0.1:5173 -> "Jugar"
 ```
 
-Parámetros de URL: `?dev` (log de desarrollo del motor), `?offline` (sin red, solo menú), `?noconnect` (abre el canal pero no conecta), `?args=+map%20x` (argumentos extra). En DevTools: `zpl.cmd('status')`, `zpl.stats()`.
+En local el proxy arranca con el login de prueba (`ZPL_AUTH_DEV=1`): escribir un nombre y "Entrar".
+
+Parámetros de URL: `?dev` (log de desarrollo del motor), `?offline` (sin red, solo menú), `?noconnect` (abre el canal pero no conecta), `?args=+map%20x` (argumentos extra). En DevTools: `zpl.cmd('status')`, `zpl.stats()`, `await zpl.frameStats(10)` (tiempos de frame).
 
 ## Correcciones necesarias (todas en `patches/` o en el builder)
 
@@ -49,19 +60,20 @@ Parámetros de URL: `?dev` (log de desarrollo del motor), `?offline` (sin red, s
 | `dlopen` de Emscripten descarga por red lo que no está en el FS (la DLL de servidor no existe en web) | `lib_posix.c`: en web solo se cargan bibliotecas presentes en el FS |
 | Emscripten 7.0.5 + `MAIN_MODULE` + `ASYNCIFY=1`: los callbacks de mouse/teclado abortan ("no such functions have gotten exported") | `build/Dockerfile.wasm` parchea `makeDynCall` (en `dist/modules-*.mjs`): si no hay `dynCall_*`, usa la tabla |
 | La emulación de punteros de cliente de WebGL no admite IBO enlazado (dibujo de `GL_QUADS`) | `gl2_shim.c`: en web siempre VAO + buffers (`BufferData`) |
-| El navegador pedía el micrófono al conectar | Shell arranca con `+voice_enable 0` |
+| El navegador pedía el micrófono al conectar | `voice.c`: en web la captura solo se abre si el jugador la habilita (`zplVoiceSetMicAllowed`) |
 | cs16-client / mainui sin plataforma Emscripten, `--no-undefined` en side modules | Parches de `client` y `mainui_cpp` |
 | `GL_INVALID_ENUM` en cada frame: cs16-client define `GL_PROJECTION_MATRIX` como `0x0BA1` (`GL_NORMALIZE`) en `particleman/CFrustum.cpp`; el culling de partículas leía una matriz sin llenar (bug también en nativo) | Corregido a `0x0BA7` en el parche de `client` |
 | Dos jugadores web se pisaban el slot (misma IP de proxy y mismo `qport`) | `sv_zplweb.c`: identidad por IP:puerto para clientes del proxy |
+| `banid` del motor banea por el uuid que manda el cliente (falsificable) y compara por prefijo | Cuentas del proxy: `banid` acepta `DISCORD_<id>` y compara exacto (`sv_filter.c`) |
+| El motor se enlazaba sin `-O`: sin `wasm-opt` y con ASYNCIFY sin optimizar (`xash.wasm` 10,8 MB) | `-O3` también al enlazar (5,9 MB) |
 
 ## Pendientes y problemas conocidos
 
-1. **Rendimiento no medido todavía.** La medición dentro del panel de pruebas no es representativa (pestaña de fondo). Falta medir FPS, tiempo de carga y latencia en Chrome/Firefox normales → `docs/s1_r2_mediciones.md`.
-2. **Un único `GL_INVALID_ENUM` al arrancar** (`glGetIntegerv` de `GL_MAJOR_VERSION`/`GL_MINOR_VERSION`/`GL_MAX_TEXTURE_UNITS`, que la capa GL de Emscripten no conoce); se reporta como "while uploading *default". Inofensivo.
-3. **Baneos del motor (`addip`):** siguen viendo la IP del proxy; los baneos deben hacerse desde AMXX/ReGameDLL (que reciben la IP real).
-4. **Overviews** (`overviews/`) excluidos de los paquetes para ahorrar 19 MB: el radar usa valores por defecto.
-5. **Token del proxy:** hoy stub (`ZPL_TOKEN`). Se reemplaza cuando existan cuentas web.
-6. **Voz:** desactivada. Activarla solo con un botón explícito en la UI.
-7. **Recursos de Valve:** se descargan ~198 MB la primera vez (después quedan en caché). Siguen siendo solo locales; el sitio no puede publicarse con ellos.
-8. **`mainui_english.txt`** faltante (algunos textos del menú sin traducir).
-9. Prueba de carga con 31 bots + varios navegadores (probado: 2 navegadores a la vez), y HUD de cs16-client para el mensaje `ZPLTest` (hoy: `CL_ParseUserMessage: No pfn ZPLTest`).
+1. **Discord sin probar contra Discord real:** falta crear la app (client id/secret) y probar el ida y vuelta. Lo probado: sesión firmada, 401 sin sesión, authid `DEV_<nombre>`, `banid` exacto con kick y rechazo, `addip` por IP real.
+2. **Micrófono sin probar de punta a punta:** el panel de pruebas bloquea el micrófono. Probado: sin pedido de permiso al conectar, voz inicializada, rechazo del permiso manejado. Falta hablar entre dos navegadores en Chrome.
+3. **Rendimiento en otras máquinas:** medido solo en esta PC (pantalla de 240 Hz). Falta una PC modesta y una laptop con pantalla de 60 Hz.
+4. **Un único `GL_INVALID_ENUM` al arrancar** (`glGetIntegerv` de `GL_MAJOR_VERSION`/`GL_MINOR_VERSION`/`GL_MAX_TEXTURE_UNITS`, que la capa GL de Emscripten no conoce); se reporta como "while uploading *default". Inofensivo.
+5. **Overviews** (`overviews/`) excluidos de los paquetes para ahorrar 19 MB: el radar usa valores por defecto.
+6. **Recursos de Valve:** se descargan ~198 MB la primera vez (después quedan en caché). Siguen siendo solo locales; el sitio no puede publicarse con ellos.
+7. **`mainui_english.txt`** faltante (algunos textos del menú sin traducir).
+8. Prueba de carga con jugadores reales (probado: 2 navegadores a la vez), y HUD de cs16-client para el mensaje `ZPLTest` (hoy: `CL_ParseUserMessage: No pfn ZPLTest`).
