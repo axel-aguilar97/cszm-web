@@ -25,5 +25,10 @@ mkdir -p "$szInstall/cstrike/logs" "$szInstall/cstrike/addons/amxmodx/logs"
 
 szBinary="$szInstall/xash"
 [[ -x "$szBinary" ]] || szBinary="$(find "$szInstall" -maxdepth 1 -type f -perm -u+x -name 'xash*' | head -n1)"
-echo "Iniciando $szBinary $*"
-exec "$szBinary" -dedicated -game cstrike -port 27015 "$@"
+# Secreto compartido con zpl-proxy (IP real de los jugadores web); no se imprime
+listExtra=()
+if [[ -n "${ZPL_PROXY_SECRET:-}" ]]; then
+	listExtra+=(+sv_zpl_proxy_secret "$ZPL_PROXY_SECRET")
+fi
+echo "Iniciando $szBinary $* (IP real por proxy: $([[ ${#listExtra[@]} -gt 0 ]] && echo si || echo no))"
+exec "$szBinary" -dedicated -game cstrike -port 27015 "${listExtra[@]}" "$@"

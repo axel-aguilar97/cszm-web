@@ -16,6 +16,11 @@ Navegador (127.0.0.1:5173)                          Docker (red zplnet)
 - **Motor (C):** `engine/platform/emscripten/zpl_web.c` crea sockets UDP virtuales; `net_ws.c` redirige `sendto`/`recvfrom` a ese puente solo en Emscripten. También exporta `zplExecuteCommand` (consola desde JS).
 - **Shell (`web/src/net.ts`):** DataChannel `game` no confiable y sin orden (`maxRetransmits: 0`). El motor cree que habla UDP con `10.27.0.1:27015`: cualquier IP sirve, el canal lleva todo al proxy.
 - **Proxy (`proxy/main.go`):** señalización HTTP sin trickle, todo el ICE por **un solo puerto UDP** (8443, ICE-lite), un socket UDP por jugador hacia xashds, cupo máximo y token opcional (stub).
+- **IP real (`engine/server/sv_zplweb.c`, solo xashds):** antes de cada `getchallenge`/`connect` el proxy manda `zplrealip <secreto> <ip>` desde el socket del jugador. Con `sv_zpl_proxy_secret` igual al `ZPL_PROXY_SECRET` del proxy, el servidor:
+  - pasa la IP real a `ClientConnect` (la ven ReGameDLL, AMXX `get_user_ip`, geoip y el log `connected, address`);
+  - identifica a cada jugador del proxy por IP:puerto (antes, dos jugadores web con la misma IP y `qport` se pisaban el slot);
+  - aplica los límites por IP (rate limit, `sv_connect_max_per_ip`) sobre la IP real.
+  La IP sale del par ICE seleccionado (dirección UDP real del navegador). Un cliente no puede enviar `zplrealip` a través del proxy. Secreto de desarrollo: `dev-local-only`; en producción definir `ZPL_PROXY_SECRET` en `server/.env` (ignorado por git).
 
 ## Cómo correrlo (local)
 
@@ -43,14 +48,19 @@ Parámetros de URL: `?dev` (log de desarrollo del motor), `?offline` (sin red, s
 | La emulación de punteros de cliente de WebGL no admite IBO enlazado (dibujo de `GL_QUADS`) | `gl2_shim.c`: en web siempre VAO + buffers (`BufferData`) |
 | El navegador pedía el micrófono al conectar | Shell arranca con `+voice_enable 0` |
 | cs16-client / mainui sin plataforma Emscripten, `--no-undefined` en side modules | Parches de `client` y `mainui_cpp` |
+| `GL_INVALID_ENUM` en cada frame: cs16-client define `GL_PROJECTION_MATRIX` como `0x0BA1` (`GL_NORMALIZE`) en `particleman/CFrustum.cpp`; el culling de partículas leía una matriz sin llenar (bug también en nativo) | Corregido a `0x0BA7` en el parche de `client` |
+| Dos jugadores web se pisaban el slot (misma IP de proxy y mismo `qport`) | `sv_zplweb.c`: identidad por IP:puerto para clientes del proxy |
 
 ## Pendientes y problemas conocidos
 
 1. **Rendimiento no medido todavía.** La medición dentro del panel de pruebas no es representativa (pestaña de fondo). Falta medir FPS, tiempo de carga y latencia en Chrome/Firefox normales → `docs/s1_r2_mediciones.md`.
-2. **`GL_INVALID_ENUM` en `gl_rmain.c:934` y al subir algunas texturas TGA**: no rompe el render; solo se ve con `?dev`. Investigar (probable `GL_TEXTURE_ENV` / formatos de textura no válidos en WebGL2).
-3. **IP real del jugador:** xashds ve la IP del proxy (`172.18.0.3`). Necesario para `geoip` y baneos → el proxy debe informarla (p. ej. mapa puerto-local → IP real consultable por un plugin, o encabezado en el primer paquete).
-4. **Token del proxy:** hoy stub (`ZPL_TOKEN`). Se reemplaza cuando existan cuentas web.
-5. **Voz:** desactivada. Activarla solo con un botón explícito en la UI.
-6. **Recursos de Valve:** se descargan ~198 MB la primera vez (después quedan en caché). Siguen siendo solo locales; el sitio no puede publicarse con ellos.
-7. **`mainui_english.txt`** faltante (algunos textos del menú sin traducir).
-8. Prueba de carga con 31 bots + varios navegadores, y HUD de cs16-client para el mensaje `ZPLTest`.
+2. **Un único `GL_INVALID_ENUM` al arrancar** (`glGetIntegerv` de `GL_MAJOR_VERSION`/`GL_MINOR_VERSION`/`GL_MAX_TEXTURE_UNITS`, que la capa GL de Emscripten no conoce); se reporta como "while uploading *default". Inofensivo.
+3. **Authid repetido:** todos los navegadores reciben el mismo `ID_<hash>` de xashds. El mod usa cuentas propias, pero cualquier plugin que identifique por authid (bans, stats) confundiría jugadores → dar un id por cuenta/navegador (p. ej. el proxy o el shell fijan el cdkey).
+4. **Jugadores fantasma:** si se cierra la pestaña, el servidor no recibe `disconnect` y el slot espera `sv_timeout` (120 s en `server.cfg`). Evaluar bajarlo o que el proxy avise al cerrarse el canal.
+5. **Baneos del motor (`addip`):** siguen viendo la IP del proxy; los baneos deben hacerse desde AMXX/ReGameDLL (que reciben la IP real).
+6. **Overviews** (`overviews/`) excluidos de los paquetes para ahorrar 19 MB: el radar usa valores por defecto.
+7. **Token del proxy:** hoy stub (`ZPL_TOKEN`). Se reemplaza cuando existan cuentas web.
+8. **Voz:** desactivada. Activarla solo con un botón explícito en la UI.
+9. **Recursos de Valve:** se descargan ~198 MB la primera vez (después quedan en caché). Siguen siendo solo locales; el sitio no puede publicarse con ellos.
+10. **`mainui_english.txt`** faltante (algunos textos del menú sin traducir).
+11. Prueba de carga con 31 bots + varios navegadores (probado: 2 navegadores a la vez), y HUD de cs16-client para el mensaje `ZPLTest` (hoy: `CL_ParseUserMessage: No pfn ZPLTest`).

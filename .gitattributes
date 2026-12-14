@@ -8,3 +8,6 @@
 *.wasm binary
 *.so binary
 *.amxx binary
+
+# Los parches se aplican byte a byte: nunca normalizar sus finales de línea
+*.patch -text

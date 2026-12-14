@@ -230,6 +230,270 @@ index 3698d2e4..e2e7526f 100644
  		return NULL;
  	}
  
+diff --git a/engine/server/sv_client.c b/engine/server/sv_client.c
+index 3bf32ac9..e4278808 100644
+--- a/engine/server/sv_client.c
++++ b/engine/server/sv_client.c
+@@ -17,6 +17,7 @@ GNU General Public License for more details.
+ #include "common.h"
+ #include "const.h"
+ #include "server.h"
++#include "sv_zplweb.h" // ZPL Web
+ #include "net_encode.h"
+ 
+ // challenges are valid for two consecutive windows of this size (max lifetime ~10s).
+@@ -311,7 +312,8 @@ static int SV_CountConnectingClients( netadr_t from )
+ 		if( cl->state != cs_connected && cl->state != cs_spawning )
+ 			continue;
+ 
+-		if( NET_CompareBaseAdr( from, cl->netchan.remote_address ))
++		// ZPL Web: con el proxy, todos comparten IP; se cuenta por IP real
++		if( NET_CompareBaseAdr( zplWebGetEffectiveAdr( from ), zplWebGetEffectiveAdr( cl->netchan.remote_address )))
+ 			count++;
+ 	}
+ 
+@@ -451,7 +453,9 @@ static void SV_ConnectClient( netadr_t from )
+ 		if( cl->state == cs_free || cl->state == cs_zombie )
+ 			continue;
+ 
+-		if( NET_CompareBaseAdr( from, cl->netchan.remote_address ) && ( cl->netchan.qport == qport || from.port == cl->netchan.remote_address.port ))
++		// ZPL Web: detrás del proxy la IP es compartida; solo IP:puerto identifica al jugador
++		if( zplWebIsProxied( from ) ? NET_CompareAdr( from, cl->netchan.remote_address ) :
++			( NET_CompareBaseAdr( from, cl->netchan.remote_address ) && ( cl->netchan.qport == qport || from.port == cl->netchan.remote_address.port )))
+ 		{
+ 			newcl = cl;
+ 			Con_Reportf( S_NOTE "%s:reconnect\n", NET_AdrToString( from ));
+@@ -549,7 +553,7 @@ static void SV_ConnectClient( netadr_t from )
+ 	// reset stats
+ 	newcl->next_checkpingtime = -1.0;
+ 
+-	SV_MaybeNotifyPlayerCountChange( newcl, NET_AdrToString( newcl->netchan.remote_address ));
++	SV_MaybeNotifyPlayerCountChange( newcl, zplWebGetClientAddress( newcl->netchan.remote_address )); // ZPL Web: IP real
+ }
+ 
+ /*
+@@ -937,6 +941,7 @@ SV_CheckRateLimit
+ static qboolean SV_CheckRateLimit( netadr_t from MAYBE_UNUSED, sv_ratelimit_t kind MAYBE_UNUSED, qboolean take MAYBE_UNUSED )
+ {
+ #if !XASH_LOW_MEMORY // these targets don't host public servers, always allow
++	from = zplWebGetEffectiveAdr( from ); // ZPL Web: límite por IP real, no por la del proxy
+ 	enum { CACHE_SIZE = 8192 };
+ 	// a table per kind, so flooding with one kind of request can't deplete the others
+ 	static struct { uint32_t last; float tokens; } cache[SV_RATELIMIT_COUNT][CACHE_SIZE];
+@@ -1672,7 +1677,8 @@ static qboolean SV_New_f( sv_client_t *cl )
+ 		svgame.dllFuncs.pfnClientDisconnect( cl->edict );
+ 
+ 	Q_strncpy( szName, cl->name, sizeof( szName ) );
+-	Q_strncpy( szAddress, NET_AdrToString( cl->netchan.remote_address ), sizeof( szAddress ) );
++	// ZPL Web: IP real si el jugador llega por zpl-proxy
++	Q_strncpy( szAddress, zplWebGetClientAddress( cl->netchan.remote_address ), sizeof( szAddress ) );
+ 	Q_strncpy( szRejectReason, "Connection rejected by game\n", sizeof( szRejectReason ) );
+ 
+ 	// Allow the game dll to reject this client.
+@@ -3293,6 +3299,10 @@ void SV_ConnectionlessPacket( netadr_t from, sizebuf_t *msg )
+ 	{
+ 		SV_ConnectClient( from );
+ 	}
++	else if( !Q_strcmp( pcmd, ZPL_REALIP_COMMAND )) // ZPL Web
++	{
++		zplWebHandleRealIpPacket( from );
++	}
+ 	else if( !Q_strcmp( pcmd, A2A_PING ))
+ 	{
+ 		if( !SV_RateLimited( from, SV_RATELIMIT_QUERY ))
+diff --git a/engine/server/sv_main.c b/engine/server/sv_main.c
+index 985e4388..6eda862b 100644
+--- a/engine/server/sv_main.c
++++ b/engine/server/sv_main.c
+@@ -15,6 +15,7 @@ GNU General Public License for more details.
+ 
+ #include "common.h"
+ #include "server.h"
++#include "sv_zplweb.h" // ZPL Web
+ #include "net_encode.h"
+ #include "platform/platform.h"
+ 
+@@ -866,6 +867,7 @@ void SV_Init( void )
+ 	string	versionString;
+ 
+ 	SV_InitHostCommands();
++	zplWebServerInit(); // ZPL Web
+ 
+ 	Cvar_Getf( "protocol", FCVAR_READ_ONLY, "displays server protocol version", "%i", PROTOCOL_VERSION );
+ 	Cvar_Get( "suitvolume", "0.25", FCVAR_ARCHIVE, "HEV suit volume" );
+diff --git a/engine/server/sv_zplweb.c b/engine/server/sv_zplweb.c
+new file mode 100644
+index 00000000..eb3b94c0
+--- /dev/null
++++ b/engine/server/sv_zplweb.c
+@@ -0,0 +1,146 @@
++/*
++sv_zplweb.c - ZPL Web: IP real de los jugadores que llegan por zpl-proxy (WebRTC)
++
++Los jugadores web no hablan UDP con el servidor: zpl-proxy abre un socket UDP por jugador,
++así que el servidor ve la IP del proxy. Antes de reenviar, el proxy manda desde ese mismo
++socket un paquete fuera de banda:
++
++	\xff\xff\xff\xff zplrealip <secreto> <ip>
++
++Si <secreto> coincide con el cvar sv_zpl_proxy_secret, se recuerda "dirección del proxy -> IP real"
++y esa IP es la que recibe el gamedll en ClientConnect (de ahí la toman ReGameDLL, AMXX, geoip...).
++La red y los baneos del motor siguen usando la dirección real del socket (la del proxy), pero:
++- un jugador del proxy se identifica por IP:puerto (todos comparten la IP del proxy);
++- los límites por IP (rate limit, conexiones simultáneas) usan la IP real.
++*/
++#include "common.h"
++#include "server.h"
++#include "sv_zplweb.h"
++
++#define ZPL_REALIP_SLOTS 256
++#define ZPL_REALIP_MAXLEN 46 // INET6_ADDRSTRLEN
++
++typedef struct
++{
++	netadr_t adr;     // socket del proxy para este jugador
++	netadr_t realAdr; // IP real (puerto = el del proxy)
++	char szIp[ZPL_REALIP_MAXLEN];
++	double flTime;
++} zplRealIp_t;
++
++static CVAR_DEFINE( g_cvZplProxySecret, "sv_zpl_proxy_secret", "", FCVAR_PROTECTED | FCVAR_PRIVILEGED, "ZPL Web: secreto compartido con zpl-proxy (vacío = IP real desactivada)" );
++
++static zplRealIp_t g_zplRealIps[ZPL_REALIP_SLOTS];
++
++void zplWebServerInit( void )
++{
++	Cvar_RegisterVariable( &g_cvZplProxySecret );
++	memset( g_zplRealIps, 0, sizeof( g_zplRealIps ));
++}
++
++static qboolean zplWebIsValidIp( const char *szIp )
++{
++	size_t iLength = Q_strlen( szIp );
++
++	if( iLength == 0 || iLength >= ZPL_REALIP_MAXLEN )
++		return false;
++
++	// Solo literales: IPv4 (dígitos y puntos) o IPv6 (hex, ':' y '.'), así NET_StringToAdr nunca resuelve DNS
++	qboolean bIpv6 = Q_strchr( szIp, ':' ) != NULL;
++
++	for( size_t i = 0; i < iLength; i++ )
++	{
++		char c = szIp[i];
++		qboolean bDigit = c >= '0' && c <= '9';
++		qboolean bHex = ( c >= 'a' && c <= 'f' ) || ( c >= 'A' && c <= 'F' );
++
++		if( !( bDigit || c == '.' || ( bIpv6 && ( bHex || c == ':' ))))
++			return false;
++	}
++	return true;
++}
++
++qboolean zplWebHandleRealIpPacket( netadr_t from )
++{
++	const char *szSecret = g_cvZplProxySecret.string;
++	const char *szIp = Cmd_Argv( 2 );
++	zplRealIp_t *pSlot = NULL;
++	int i;
++
++	// Sin secreto configurado la función está apagada; secreto incorrecto o IP inválida: se ignora en silencio
++	if( COM_StringEmptyOrNULL( szSecret ) || Cmd_Argc() != 3 || Q_strcmp( Cmd_Argv( 1 ), szSecret ))
++		return false;
++
++	if( !zplWebIsValidIp( szIp ))
++		return false;
++
++	netadr_t realAdr;
++	if( !NET_StringToAdr( szIp, &realAdr ))
++		return false;
++	realAdr.port = from.port;
++
++	// Reusar la entrada de esta dirección o pisar la más vieja
++	for( i = 0; i < ZPL_REALIP_SLOTS; i++ )
++	{
++		if( g_zplRealIps[i].flTime > 0.0 && NET_CompareAdr( g_zplRealIps[i].adr, from ))
++		{
++			pSlot = &g_zplRealIps[i];
++			break;
++		}
++		if( !pSlot || g_zplRealIps[i].flTime < pSlot->flTime )
++			pSlot = &g_zplRealIps[i];
++	}
++
++	pSlot->adr = from;
++	pSlot->realAdr = realAdr;
++	Q_strncpy( pSlot->szIp, szIp, sizeof( pSlot->szIp ));
++	pSlot->flTime = host.realtime > 0.0 ? host.realtime : 0.001;
++	return true;
++}
++
++static const zplRealIp_t *zplWebFindSlot( netadr_t adr )
++{
++	if( COM_StringEmptyOrNULL( g_cvZplProxySecret.string ))
++		return NULL;
++
++	for( int i = 0; i < ZPL_REALIP_SLOTS; i++ )
++	{
++		if( g_zplRealIps[i].flTime > 0.0 && NET_CompareAdr( g_zplRealIps[i].adr, adr ))
++			return &g_zplRealIps[i];
++	}
++	return NULL;
++}
++
++qboolean zplWebIsProxied( netadr_t adr )
++{
++	return zplWebFindSlot( adr ) != NULL;
++}
++
++netadr_t zplWebGetEffectiveAdr( netadr_t adr )
++{
++	const zplRealIp_t *pSlot = zplWebFindSlot( adr );
++	return pSlot ? pSlot->realAdr : adr;
++}
++
++const char *zplWebGetClientAddress( netadr_t adr )
++{
++	static char szAddress[128];
++	const char *szProxyAddress = NET_AdrToString( adr );
++	const char *szPort = Q_strrchr( szProxyAddress, ':' );
++	int i;
++
++	for( i = 0; i < ZPL_REALIP_SLOTS; i++ )
++	{
++		if( g_zplRealIps[i].flTime <= 0.0 || !NET_CompareAdr( g_zplRealIps[i].adr, adr ))
++			continue;
++
++		// "ip:puerto" como espera el gamedll; el puerto es el del socket del proxy (el del navegador no existe)
++		if( Q_strchr( g_zplRealIps[i].szIp, ':' ))
++			Q_snprintf( szAddress, sizeof( szAddress ), "[%s]%s", g_zplRealIps[i].szIp, szPort ? szPort : "" );
++		else
++			Q_snprintf( szAddress, sizeof( szAddress ), "%s%s", g_zplRealIps[i].szIp, szPort ? szPort : "" );
++		return szAddress;
++	}
++
++	return szProxyAddress;
++}
+diff --git a/engine/server/sv_zplweb.h b/engine/server/sv_zplweb.h
+new file mode 100644
+index 00000000..79b536d4
+--- /dev/null
++++ b/engine/server/sv_zplweb.h
+@@ -0,0 +1,15 @@
++/*
++sv_zplweb.h - ZPL Web: IP real de los jugadores que llegan por zpl-proxy
++*/
++#ifndef SV_ZPLWEB_H
++#define SV_ZPLWEB_H
++
++#define ZPL_REALIP_COMMAND "zplrealip"
++
++void zplWebServerInit( void );
++qboolean zplWebHandleRealIpPacket( netadr_t from );
++const char *zplWebGetClientAddress( netadr_t adr );
++qboolean zplWebIsProxied( netadr_t adr );
++netadr_t zplWebGetEffectiveAdr( netadr_t adr ); // IP real si llega por el proxy; si no, adr
++
++#endif // SV_ZPLWEB_H
 diff --git a/engine/wscript b/engine/wscript
 index f64dd37e..ab7462e8 100644
 --- a/engine/wscript

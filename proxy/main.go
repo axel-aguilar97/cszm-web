@@ -12,9 +12,11 @@
 //   ZPL_PUBLIC_IP     IP que se anuncia a los navegadores (default "127.0.0.1", desarrollo local)
 //   ZPL_TOKEN         si no está vacío, se exige en cada /rtc (stub hasta tener cuentas web)
 //   ZPL_MAX_SESSIONS  límite de jugadores simultáneos (default 64)
+//   ZPL_PROXY_SECRET  secreto compartido con xashds (sv_zpl_proxy_secret) para informar la IP real
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"log"
@@ -33,11 +35,16 @@ import (
 const (
 	maxPacketSize  = 4096 // NET_MAX_FRAGMENT del motor es menor; margen de sobra
 	udpIdleTimeout = 2 * time.Minute
+	realIpCommand  = "zplrealip" // ver engine/server/sv_zplweb.c
 )
+
+// Encabezado de paquete fuera de banda de GoldSrc/Xash
+var g_bufOutOfBand = []byte{0xff, 0xff, 0xff, 0xff}
 
 var (
 	g_szGameServer  string
 	g_szToken       string
+	g_szProxySecret string
 	g_iMaxSessions  int64
 	g_iSessionCount atomic.Int64
 	g_api           *webrtc.API
@@ -59,6 +66,7 @@ func getEnv(szKey, szDefault string) string {
 func main() {
 	g_szGameServer = getEnv("ZPL_GAME_SERVER", "xashds:27015")
 	g_szToken = os.Getenv("ZPL_TOKEN")
+	g_szProxySecret = os.Getenv("ZPL_PROXY_SECRET")
 	szHttpAddr := getEnv("ZPL_HTTP_ADDR", ":8080")
 	szPublicIp := getEnv("ZPL_PUBLIC_IP", "127.0.0.1")
 
@@ -126,7 +134,11 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	szAnswer, err := createSession(offer.Sdp, r.RemoteAddr)
+	szHttpIp, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		szHttpIp = r.RemoteAddr
+	}
+	szAnswer, err := createSession(offer.Sdp, r.RemoteAddr, szHttpIp)
 	if err != nil {
 		g_iSessionCount.Add(-1)
 		log.Printf("[%s] error de sesión: %v", r.RemoteAddr, err)
@@ -138,7 +150,7 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(signalMessage{Sdp: szAnswer, Type: "answer"})
 }
 
-func createSession(szOfferSdp, szRemote string) (string, error) {
+func createSession(szOfferSdp, szRemote, szHttpIp string) (string, error) {
 	pc, err := g_api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return "", err
@@ -147,6 +159,7 @@ func createSession(szOfferSdp, szRemote string) (string, error) {
 	var closeOnce sync.Once
 	var udpConn *net.UDPConn
 	var udpMutex sync.Mutex
+	var bufRealIp []byte // paquete "zplrealip" ya armado (nil si no hay secreto)
 	closeSession := func(szReason string) {
 		closeOnce.Do(func() {
 			udpMutex.Lock()
@@ -179,19 +192,36 @@ func createSession(szOfferSdp, szRemote string) (string, error) {
 				closeSession("udp")
 				return
 			}
+			szRealIp := getPeerIp(pc, szHttpIp)
 			udpMutex.Lock()
 			udpConn = conn
+			if g_szProxySecret != "" {
+				bufRealIp = append(append([]byte{}, g_bufOutOfBand...), realIpCommand+" "+g_szProxySecret+" "+szRealIp+"\n"...)
+				conn.Write(bufRealIp)
+			}
 			udpMutex.Unlock()
-			log.Printf("[%s] canal abierto -> %s via %s (activas: %d)", szRemote, g_szGameServer, conn.LocalAddr(), g_iSessionCount.Load())
+			log.Printf("[%s] canal abierto -> %s via %s, ip real %s (activas: %d)", szRemote, g_szGameServer, conn.LocalAddr(), szRealIp, g_iSessionCount.Load())
 			go pumpUdpToChannel(conn, dc, func() { closeSession("udp inactivo") })
 		})
 		dc.OnMessage(func(msg webrtc.DataChannelMessage) {
 			udpMutex.Lock()
 			conn := udpConn
+			bufRealIpPacket := bufRealIp
 			udpMutex.Unlock()
-			if conn != nil && len(msg.Data) <= maxPacketSize {
-				conn.Write(msg.Data)
+			if conn == nil || len(msg.Data) > maxPacketSize {
+				return
 			}
+			if bytes.HasPrefix(msg.Data, g_bufOutOfBand) {
+				// Un cliente no puede declarar su propia IP
+				if bytes.HasPrefix(bytes.TrimLeft(msg.Data[len(g_bufOutOfBand):], " "), []byte(realIpCommand)) {
+					return
+				}
+				// Antes de cada getchallenge/connect se repite la IP real (sobrevive a reinicios del servidor)
+				if bufRealIpPacket != nil {
+					conn.Write(bufRealIpPacket)
+				}
+			}
+			conn.Write(msg.Data)
 		})
 		dc.OnClose(func() { closeSession("canal cerrado") })
 	})
@@ -245,4 +275,17 @@ func pumpUdpToChannel(conn *net.UDPConn, dc *webrtc.DataChannel, onIdle func()) 
 			return
 		}
 	}
+}
+
+// IP real del navegador: dirección remota del par ICE seleccionado (la que ve el socket UDP 8443).
+// Si no se puede obtener, la del pedido HTTP de señalización.
+func getPeerIp(pc *webrtc.PeerConnection, szFallback string) string {
+	if sctp := pc.SCTP(); sctp != nil {
+		if pair, err := sctp.Transport().ICETransport().GetSelectedCandidatePair(); err == nil && pair != nil && pair.Remote != nil {
+			if ip := net.ParseIP(pair.Remote.Address); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	return szFallback
 }

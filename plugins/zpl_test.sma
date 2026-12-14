@@ -37,6 +37,15 @@ public plugin_init()
 public client_putinserver(id)
 {
 	g_iLevel[id] = 1;
+
+	// Verifica que llegue la IP real del jugador web (zpl-proxy -> sv_zpl_proxy_secret)
+	if (!is_user_bot(id))
+	{
+		new szIp[64], szName[MAX_NAME_LENGTH]; // 64: admite IPv6
+		get_user_ip(id, szIp, charsmax(szIp), 1);
+		get_user_name(id, szName, charsmax(szName));
+		server_print("[ZPL Web] %s entro con IP %s", szName, szIp);
+	}
 }
 
 public onPlayerSpawnPost(const id)

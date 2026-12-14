@@ -12,6 +12,19 @@ index f1b7a31..9159c7e 100644
  	add_link_options(-Wl,--no-undefined)
  endif()
  
+diff --git a/cl_dll/particleman/CFrustum.cpp b/cl_dll/particleman/CFrustum.cpp
+index fcf11f6..e66c372 100644
+--- a/cl_dll/particleman/CFrustum.cpp
++++ b/cl_dll/particleman/CFrustum.cpp
+@@ -17,7 +17,7 @@
+ #include "windows_lean.h"
+ 
+ #ifndef GL_PROJECTION_MATRIX
+-#define GL_PROJECTION_MATRIX 0x0BA1
++#define GL_PROJECTION_MATRIX 0x0BA7 // ZPL Web: era 0x0BA1 (GL_NORMALIZE), la matriz quedaba sin llenar
+ #endif
+ #ifndef GL_MODELVIEW_MATRIX
+ #define GL_MODELVIEW_MATRIX 0x0BA6
 diff --git a/common/interface.cpp b/common/interface.cpp
 index a13a9fd..2599a2c 100644
 --- a/common/interface.cpp
