@@ -76,6 +76,7 @@ type signalMessage struct {
 	Sdp    string `json:"sdp"`
 	Type   string `json:"type"`
 	Server string `json:"server,omitempty"` // id del servidor (solo en la oferta)
+	Name   string `json:"name,omitempty"`   // nombre en el juego (solo en la oferta): un invitado no puede usar un nickname
 }
 
 func getEnv(szKey, szDefault string) string {
@@ -130,6 +131,7 @@ func main() {
 	registerAccessRoutes(mux)
 	registerServerRoutes(mux)
 	registerApiRoutes(mux)
+	registerNicknameRoutes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("ok"))
 	})
@@ -194,6 +196,15 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[%s] rechazado por baneo #%d (cuenta %q, servidor %s)", r.RemoteAddr, ban.iId, szAccount, server.Id)
 		http.Error(w, ban.message(), http.StatusForbidden)
 		return
+	}
+	// Un invitado no puede entrar con el nickname de una cuenta (nickname.go; en el juego lo cuida cszm_nick)
+	if szAccount == "" && offer.Name != "" {
+		if bTaken, err := dbIsNicknameTaken(offer.Name); err != nil {
+			log.Printf("[%s] base: no se pudo revisar el nombre: %v", r.RemoteAddr, err)
+		} else if bTaken {
+			http.Error(w, guestNameTakenMessage(strings.TrimSpace(offer.Name)), http.StatusConflict)
+			return
+		}
 	}
 	if szAccount == "" && !acquireGuest(szHttpIp) {
 		http.Error(w, "demasiadas partidas de invitado desde tu conexión: iniciá sesión con Discord", http.StatusTooManyRequests)

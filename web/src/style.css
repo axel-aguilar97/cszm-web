@@ -272,6 +272,22 @@ h1 {
   outline: none;
 }
 
+.nick-account {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0.7rem 1rem;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 1.05rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nick-account strong {
+  color: var(--text);
+}
+
 .play-form button {
   padding: 0.7rem 2.2rem;
   border: none;
@@ -518,6 +534,44 @@ button.danger {
   color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
+
+.account-nickname {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.account-form input {
+  min-width: 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+
+.account-form button {
+  padding: 0.45rem 1.1rem;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 700;
+}
+
+.account-form :disabled {
+  opacity: 0.55;
+}
+
+.option-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.option-hint.error { color: var(--danger); }
+.option-hint.ok { color: var(--accent); }
 
 .option-row select {
   padding: 0.35rem 0.5rem;

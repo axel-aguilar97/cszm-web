@@ -8,7 +8,7 @@ import {
 import { openGameChannel, type GameChannel, type CszmNet } from './net';
 import { createServerPicker } from './servers';
 import {
-  devLogin, getAuthState, logout, onLoginResult, openDiscordLoginPopup, startDiscordLogin,
+  changeNickname, checkGuestName, devLogin, getAuthState, logout, onLoginResult, openDiscordLoginPopup, startDiscordLogin,
   type AuthState, type LoginResult,
 } from './auth';
 import { createOptionsPanel, loadAllSettings } from './options';
@@ -57,6 +57,7 @@ const g_elCanvas = document.querySelector<HTMLCanvasElement>('#canvas')!;
 const g_elHome = document.querySelector<HTMLElement>('#home')!;
 const g_elPlayForm = document.querySelector<HTMLFormElement>('#play-form')!;
 const g_elNick = document.querySelector<HTMLInputElement>('#nick')!;
+const g_elNickAccount = document.querySelector<HTMLParagraphElement>('#nick-account')!;
 const g_elPlay = document.querySelector<HTMLButtonElement>('#play')!;
 const g_elStatus = document.querySelector<HTMLParagraphElement>('#status')!;
 const g_elProgress = document.querySelector<HTMLProgressElement>('#progress')!;
@@ -155,6 +156,14 @@ function sanitizeNick(szNick: string): string {
   // eslint-disable-next-line no-control-regex
   const szClean = szNick.replace(/["\\;\u0000-\u001f\u007f]/g, '').trim().slice(0, 31);
   return szClean || 'Jugador';
+}
+
+// Nombre con el que se entra: el nickname de la cuenta (proxy/nickname.go) o, si es invitado, el del cuadro de texto
+function getPlayName(): string {
+  if (g_auth?.logged) {
+    return sanitizeNick(g_auth.nickname || g_auth.name);
+  }
+  return sanitizeNick(g_elNick.value);
 }
 
 function buildStartupConfig(szNick: string): string {
@@ -405,9 +414,23 @@ async function startGame(): Promise<void> {
     return;
   }
   g_szServerId = server.id;
-  const szNick = sanitizeNick(g_elNick.value);
-  g_elNick.value = szNick;
-  localStorage.setItem(NICK_KEY, szNick);
+  const szNick = getPlayName();
+  const bGuest = !g_auth?.logged;
+  if (bGuest) {
+    g_elNick.value = szNick;
+    localStorage.setItem(NICK_KEY, szNick);
+    // Un invitado no puede usar el nickname de una cuenta: se avisa antes de descargar nada
+    const szTaken = await checkGuestName(szNick);
+    if (szTaken) {
+      setStatus(szTaken, true);
+      // "Jugar" ya pasó a pantalla completa: se vuelve para corregir el nombre
+      if (document.fullscreenElement) {
+        void document.exitFullscreen();
+      }
+      g_elNick.focus();
+      return;
+    }
+  }
 
   g_szState = 'loading';
   g_servers.setLocked(true);
@@ -419,7 +442,7 @@ async function startGame(): Promise<void> {
     const { files: listFiles, engineVersions } = await downloadAll(server.mod);
 
     setStatus('Conectando con el servidor…');
-    g_channel = await openGameChannel('/rtc', g_szServerId, (szLine) => appendLog(szLine, false));
+    g_channel = await openGameChannel('/rtc', g_szServerId, szNick, (szLine) => appendLog(szLine, false));
     listFiles.push({ path: `${BASE_DIR}/cstrike/${STARTUP_CFG}`, data: new TextEncoder().encode(buildStartupConfig(szNick)) });
 
     setStatus('Iniciando el juego…');
@@ -467,6 +490,18 @@ const g_options = createOptionsPanel({
     sendCommands(listFiltered);
   },
   onMicChange: (bEnabled) => setMicEnabled(bEnabled),
+  getAccount: () => (g_auth?.logged && g_auth.nicknames
+    ? { nickname: g_auth.nickname ?? '', nextChange: g_auth.nicknameNextChange ?? '' }
+    : null),
+  onChangeNickname: async (szNickname) => {
+    const result = await changeNickname(szNickname);
+    if (result.ok) {
+      await refreshAccount();
+      // En partida el nombre cambia en el acto: el servidor (cszm_nick) lo relee de la cuenta
+      sendCommands([`name "${getPlayName()}"`]);
+    }
+    return result;
+  },
   onClose: () => {
     // En partida, cerrar Opciones vuelve al menú (salvo que se esté volviendo al juego)
     if (g_szState === 'playing' && !g_bResuming) {
@@ -610,6 +645,15 @@ g_elCanvas.requestPointerLock = function (this: HTMLCanvasElement, options?: Poi
   }
   return HTMLCanvasElement.prototype.requestPointerLock.call(this, options);
 } as typeof g_elCanvas.requestPointerLock;
+
+// Sin el puntero capturado, SDL (Emscripten) manda la posición absoluta del mouse en el canvas y el motor, que
+// sigue en juego, la toma como movimiento: la mira salta hacia donde quedó el puntero al abrir un menú. En partida
+// el mouse solo mueve la cámara con el puntero capturado: el resto de los movimientos no llegan al motor.
+window.addEventListener('mousemove', (event) => {
+  if (g_szState === 'playing' && document.pointerLockElement !== g_elCanvas) {
+    event.stopImmediatePropagation();
+  }
+}, true);
 
 // Perder el puntero en partida sin un menú del juego (compra, equipo, chat) = el jugador apretó Escape
 document.addEventListener('pointerlockchange', () => {
@@ -826,8 +870,12 @@ async function refreshAccount(): Promise<void> {
   g_elDiscordLogin.hidden = g_auth.logged || !g_auth.providers.discord;
   g_elDevLogin.hidden = g_auth.logged || !g_auth.providers.dev;
   g_elLogout.hidden = !g_auth.logged;
-  if (!g_elNick.value && g_auth.logged) {
-    g_elNick.value = sanitizeNick(g_auth.name);
+  // Con cuenta se juega con su nickname (se cambia en Opciones > Cuenta); el cuadro de texto es para invitados
+  g_elNick.hidden = g_auth.logged;
+  g_elNickAccount.hidden = !g_auth.logged;
+  if (g_auth.logged) {
+    g_elNickAccount.replaceChildren('Jugás como ', Object.assign(document.createElement('strong'), { textContent: getPlayName() }));
+    g_elNickAccount.title = g_auth.nicknames ? 'Tu nombre se cambia en Opciones > Cuenta' : '';
   }
   updateGuestBox();
   // Texto del inicio según quién puede jugar (proxy/access.go)
@@ -935,8 +983,10 @@ async function reconnectWithAccount(): Promise<void> {
   g_bAccountReconnecting = true;
   showReconnecting(`Entrando con tu cuenta${g_auth?.name ? ` (${g_auth.name})` : ''}…`, 'No se pudo volver a entrar con tu cuenta.');
   try {
-    const channelNew = await openGameChannel('/rtc', g_szServerId, (szLine) => appendLog(szLine, false));
+    const channelNew = await openGameChannel('/rtc', g_szServerId, getPlayName(), (szLine) => appendLog(szLine, false));
     g_channel = channelNew;
+    // Con la cuenta se entra con su nickname
+    executeCommand(engine, `name "${getPlayName()}"`);
     executeCommand(engine, 'reconnect');
     window.setTimeout(() => channelOld.close(), ACCOUNT_SWITCH_CLOSE_MS);
   } catch (error) {

@@ -3,7 +3,11 @@
 export interface AuthState {
   logged: boolean;
   account: string; // authid en el servidor: DISCORD_<id> o DEV_<nombre> (sin sesión: invitado GUEST_<n>)
-  name: string;
+  name: string; // nombre en Discord
+  // Nickname de la cuenta (proxy/nickname.go): el nombre en los servidores. Vacío si es invitado o sin base.
+  nickname?: string;
+  nicknameNextChange?: string; // RFC 3339; vacío = puede cambiarlo ahora
+  nicknames?: boolean; // la cuenta tiene nickname y se puede cambiar desde Opciones
   providers: { discord: boolean; dev: boolean };
   // Acceso al sitio (proxy/access.go): denied vacío = puede jugar; si no, el motivo para mostrar
   access?: { mode: string; denied: string };
@@ -76,4 +80,46 @@ export async function devLogin(szName: string): Promise<void> {
 
 export async function logout(): Promise<void> {
   await fetch('/auth/logout', { method: 'POST' });
+}
+
+export interface NicknameResult {
+  ok: boolean;
+  error: string;
+  nickname: string;
+  nextChange: string;
+}
+
+// Cambia el nickname de la cuenta (una vez cada 30 días)
+export async function changeNickname(szNickname: string): Promise<NicknameResult> {
+  try {
+    const response = await fetch('/api/nickname', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ nickname: szNickname }),
+    });
+    const data = (await response.json()) as { error?: string; nickname?: string; nextChange?: string };
+    return {
+      ok: response.ok,
+      error: String(data.error ?? (response.ok ? '' : 'No se pudo cambiar el nombre.')),
+      nickname: String(data.nickname ?? ''),
+      nextChange: String(data.nextChange ?? ''),
+    };
+  } catch {
+    return { ok: false, error: 'No se pudo conectar: probá de nuevo.', nickname: '', nextChange: '' };
+  }
+}
+
+// Invitados: el nombre no puede ser el nickname de una cuenta. Devuelve el motivo si no se puede usar ('' = libre).
+// Si el proxy no responde se deja seguir: lo revisan el proxy al conectar y el servidor.
+export async function checkGuestName(szName: string): Promise<string> {
+  try {
+    const response = await fetch(`/api/nickname/available?name=${encodeURIComponent(szName)}`, { cache: 'no-store' });
+    if (!response.ok) {
+      return '';
+    }
+    const data = (await response.json()) as { available?: boolean; error?: string };
+    return data.available === false ? String(data.error ?? 'Ese nombre no está disponible.') : '';
+  } catch {
+    return '';
+  }
 }

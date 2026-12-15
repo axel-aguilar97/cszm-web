@@ -205,7 +205,9 @@ func dbSaveAccount(szAccount, szName string) {
 		szAccount, providerOf(szAccount), truncateRunes(szName, 64))
 	if err != nil {
 		log.Printf("base: no se pudo guardar la cuenta %s: %v", szAccount, err)
+		return
 	}
+	dbEnsureNickname(szAccount, szName)
 }
 
 // Al entrar a un servidor con la cuenta

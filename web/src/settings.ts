@@ -1,7 +1,7 @@
 // Opciones del juego que maneja la página (no el menú del motor).
 // Se guardan en localStorage y se aplican al motor como comandos de consola: al arrancar y en cada cambio.
 
-export type SectionId = 'mouse' | 'video' | 'sonido' | 'voz' | 'mira' | 'hud' | 'red' | 'teclas';
+export type SectionId = 'mouse' | 'video' | 'sonido' | 'voz' | 'mira' | 'hud' | 'red' | 'teclas' | 'cuenta';
 
 export const SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'mouse', label: 'Mouse' },
@@ -12,6 +12,7 @@ export const SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'hud', label: 'Armas y HUD' },
   { id: 'red', label: 'Conexión' },
   { id: 'teclas', label: 'Teclas' },
+  { id: 'cuenta', label: 'Cuenta' }, // solo con sesión iniciada (nickname de la cuenta)
 ];
 
 interface BaseDef {
@@ -204,7 +205,8 @@ export const SETTINGS: SettingDef[] = [
   },
 ];
 
-// Teclas: comando del juego -> tecla por defecto (nombres de tecla del motor)
+// Teclas: comando del juego -> tecla por defecto (nombres de tecla del motor). Para sumar un bind alcanza con agregar
+// una línea: a quien ya tenía teclas guardadas le llega con su tecla por defecto solo si la tiene libre (loadBinds).
 export interface KeyAction {
   command: string;
   label: string;
@@ -244,6 +246,8 @@ export const KEY_ACTIONS: KeyAction[] = [
   { command: 'radio1', label: 'Radio: órdenes', def: 'z' },
   { command: 'radio2', label: 'Radio: grupo', def: 'x' },
   { command: 'radio3', label: 'Radio: respuestas', def: 'c' },
+  // Comandos de los plugins y mods (menús de texto de AMXX). El servidor decide quién puede usarlos.
+  { command: 'amxmodmenu', label: 'Menú de administrador', def: 'p' },
 ];
 
 const STORAGE_KEY = 'cszm-settings';
@@ -300,13 +304,23 @@ function isValidBindKey(value: unknown): value is string {
 export function loadBinds(): KeyBinds {
   const binds = getDefaultBinds();
   try {
-    const stored = JSON.parse(localStorage.getItem(KEYS_STORAGE_KEY) ?? '{}') as Record<string, unknown>;
+    const szStored = localStorage.getItem(KEYS_STORAGE_KEY);
+    const stored = JSON.parse(szStored ?? '{}') as Record<string, unknown>;
     for (const action of KEY_ACTIONS) {
       const value = stored[action.command];
       if (isValidBindKey(value)) {
         binds[action.command] = [value, '']; // formato anterior: una sola tecla
       } else if (Array.isArray(value)) {
         binds[action.command] = Array.from({ length: BIND_SLOTS }, (_, iSlot) => (isValidBindKey(value[iSlot]) ? value[iSlot] : ''));
+      }
+    }
+    // Acciones agregadas después de que el jugador guardó sus teclas: su tecla por defecto solo si nadie la usa
+    if (szStored) {
+      const setUsed = new Set(KEY_ACTIONS.filter((action) => action.command in stored).flatMap((action) => binds[action.command]));
+      for (const action of KEY_ACTIONS) {
+        if (!(action.command in stored) && setUsed.has(action.def)) {
+          binds[action.command] = ['', ''];
+        }
       }
     }
   } catch {

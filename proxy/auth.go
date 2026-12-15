@@ -215,13 +215,23 @@ func clearCookie(w http.ResponseWriter, szName, szPath string) {
 
 func handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	sess, bLogged := getRequestSession(r)
+	// Nickname de la cuenta (nickname.go): vacío si es invitado o si la base está apagada
+	nickname := nicknameState{}
+	bNicknames := false
+	if bLogged {
+		nickname, bNicknames = getAccountNickname(sess.Account, sess.Name)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(map[string]any{
-		"logged":    bLogged,
-		"account":   sess.Account,
-		"name":      sess.Name,
-		"providers": map[string]bool{"discord": isAuthEnabled() && isDiscordEnabled(), "dev": isAuthEnabled() && g_bAuthDev},
+		"logged":   bLogged,
+		"account":  sess.Account,
+		"name":     sess.Name,
+		"nickname": nickname.szNickname,
+		// Próximo cambio de nickname permitido (RFC 3339, UTC); vacío = puede cambiarlo ahora
+		"nicknameNextChange": formatNextChange(nickname),
+		"nicknames":          bNicknames,
+		"providers":          map[string]bool{"discord": isAuthEnabled() && isDiscordEnabled(), "dev": isAuthEnabled() && g_bAuthDev},
 		// Acceso al sitio (access.go): la página deshabilita "Jugar" y muestra el motivo
 		"access": map[string]any{"mode": g_szSiteAccess, "denied": checkAccess(r)},
 	})

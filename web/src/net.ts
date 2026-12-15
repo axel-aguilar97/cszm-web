@@ -18,7 +18,8 @@ const MAX_QUEUE = 1024; // paquetes en espera antes de descartar (UDP también d
 const MAX_BUFFERED_BYTES = 256 * 1024; // si el canal se atrasa, descartar en vez de acumular latencia
 
 // szServerId: servidor elegido en el inicio (el proxy lo busca en servers/servers.json)
-export async function openGameChannel(szSignalUrl: string, szServerId: string, onLog?: (szLine: string) => void): Promise<GameChannel> {
+// szName: nombre en el juego (el proxy no deja que un invitado use el nickname de una cuenta)
+export async function openGameChannel(szSignalUrl: string, szServerId: string, szName: string, onLog?: (szLine: string) => void): Promise<GameChannel> {
   const pc = new RTCPeerConnection();
   const channel = pc.createDataChannel('game', { ordered: false, maxRetransmits: 0 });
   channel.binaryType = 'arraybuffer';
@@ -65,13 +66,14 @@ export async function openGameChannel(szSignalUrl: string, szServerId: string, o
   const response = await fetch(szSignalUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ sdp: pc.localDescription!.sdp, type: 'offer', server: szServerId }), // la sesión va en la cookie
+    body: JSON.stringify({ sdp: pc.localDescription!.sdp, type: 'offer', server: szServerId, name: szName }), // la sesión va en la cookie
   });
   if (!response.ok) {
     pc.close();
     const szText = (await response.text()).trim();
-    // 403 = baneado (el texto ya explica motivo y vencimiento); 404, 429 y 503 también traen un texto para el jugador
-    if ([403, 404, 429, 503].includes(response.status) && szText) {
+    // 403 = baneado (el texto ya explica motivo y vencimiento); 404, 409 (nombre registrado), 429 y 503 también
+    // traen un texto para el jugador
+    if ([403, 404, 409, 429, 503].includes(response.status) && szText) {
       throw new Error(szText);
     }
     throw new Error(`Señalización rechazada: ${response.status} ${szText}`);
