@@ -39,14 +39,14 @@ Hecho el 15/12/2026. Análisis de todo el proyecto (página, cliente, motor, bui
 ## 4. Vistable de YaPB persistente
 
 - YaPB guarda en `addons/yapb/data/train` la vistable, la matriz de distancias y la experiencia de cada mapa. `entrypoint.sh` rearma `cstrike/` en cada arranque y eso se perdía.
-- Ahora `data/train` es un enlace a `/var/lib/zpl/yapb-train`, un volumen de Docker (`yapb-train` en `docker-compose.yml`). La primera vez se copia lo que trae YaPB sin pisar nada.
+- Ahora `data/train` es un enlace a `/var/lib/cszm/yapb-train`, un volumen de Docker (`yapb-train` en `docker-compose.yml`). La primera vez se copia lo que trae YaPB sin pisar nada.
 - **Probado:** con `docker compose up --force-recreate` no aparece ningún "Rebuilding vistable".
 - Para empezar de cero: `docker volume rm cszm-web_yapb-dev-1` (con el servidor parado).
 
 ## 5. Motor con `MAIN_MODULE=2`
 
 - **Antes:** `-sMAIN_MODULE=1` exportaba toda la librería de C (y de C++) por si algún side module la necesitaba.
-- **Ahora:** `-sMAIN_MODULE=2` con `-sEXPORTED_FUNCTIONS=@engine/platform/emscripten/zpl_main_exports.txt` (en el parche del motor): solo lo que importan los side modules (131 símbolos) y lo que llama la página.
+- **Ahora:** `-sMAIN_MODULE=2` con `-sEXPORTED_FUNCTIONS=@engine/platform/emscripten/cszm_main_exports.txt` (en el parche del motor): solo lo que importan los side modules (131 símbolos) y lo que llama la página.
 - **Resultado:** `xash.wasm` 5,9 → 4,0 MB y `xash.js` 575 → 319 KB.
 - **La lista la arma `tools/main_exports.py`** leyendo los imports de los `.so` de `dist/engine`:
   - `python tools/main_exports.py write`: la rehace (después hay que recompilar el motor).
@@ -67,8 +67,25 @@ Hecho el 15/12/2026. Análisis de todo el proyecto (página, cliente, motor, bui
 ## 7. Rendimiento medido
 
 - **Servidor (xashds):** ~20% de un núcleo con 14 bots y un jugador; 254 MB de RAM. **Proxy:** ~4% y 10 MB.
-- **Navegador:** 1,5–3 ms de trabajo por cuadro (motor + cliente) en esta PC; sin paquetes perdidos (`zpl.stats()`).
+- **Navegador:** 1,5–3 ms de trabajo por cuadro (motor + cliente) en esta PC; sin paquetes perdidos (`cszm.stats()`).
 - **Audio:** SDL usa un búfer de 1024 muestras (23 ms) en el hilo principal y el motor mezcla por adelantado: solo se cortaría con cuadros de más de ~100 ms. Pasarlo a `AudioWorklet` queda para cuando se pruebe una PC modesta.
+
+## 8. Producción: secretos, logs y descarga del motor (15/12/2026)
+
+Análisis de todo el proyecto después de las rondas 4 a 7 (paquetes por mod, varios servidores, base de datos,
+producción). Juego, página, puente cliente → página, proxy y base no necesitaban optimización: la página pesa 24 KB
+comprimida, el puente solo manda lo que cambió, los servidores vacíos usan 0,2% de CPU, la base tiene índices y los
+plugins consultan en hilo aparte. Lo que se cambió:
+
+| Qué | Antes | Ahora |
+|---|---|---|
+| Secreto proxy ↔ servidor y rcon | En la línea de comandos de xashds: cualquier usuario del VPS los veía con `ps` | `server/base/entrypoint.sh` los escribe en `cstrike/cszm_secrets.cfg` (permisos 600) y el servidor arranca con `+exec cszm_secrets.cfg`. Probado: la línea de comandos ya no los tiene y la IP real por proxy sigue andando |
+| Logs de Docker | Sin tope: en un VPS el driver por defecto (`json-file`) crece sin límite | Driver `local`, 5 archivos de 20 MB comprimidos, en todos los servicios (proxy, base, web y los servidores que genera `tools/gen_servers.py`) |
+| Descarga del motor en producción | Caddy no comprimía los `.so` (1,6 MB enteros) y comprimía `xash.wasm` en cada pedido | `build-wasm.sh` arma copias `.br`/`.gz` (fuera del manifest) y Caddy las sirve con `precompressed`: 5,9 → 1,6 MB con brotli. La imagen del builder suma `brotli` en una capa al final |
+| Caché del motor | `no-cache`: dos revalidaciones en cada carga | Con `?v=<hash>` (siempre, desde la página): `max-age` de un año e `immutable`. Sin `?v=`, `no-cache` |
+
+Probado con la imagen `web` en local: `Content-Encoding: br`, `Vary: Accept-Encoding`, el contenido descomprimido
+coincide con el archivo (mismo hash) y el juego entra y juega en `dev-1`.
 
 ## Pendiente (sugerido, en orden)
 

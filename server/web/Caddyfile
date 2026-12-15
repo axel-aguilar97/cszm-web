@@ -38,10 +38,18 @@
 		file_server
 	}
 
+	# Motor: con ?v=<hash> (la página siempre lo pone, ver dist/engine/manifest.json) el contenido de esa dirección no
+	# cambia nunca: caché permanente, sin revalidar en cada carga. Sin ?v=, revalidar.
+	# Las copias .br/.gz las arma build/build-wasm.sh: Caddy no comprime en cada pedido (los .so ni se comprimían).
 	handle /engine/* {
-		header Cache-Control "no-cache"
+		@versioned query v=*
+		@unversioned not query v=*
+		header @versioned Cache-Control "public, max-age=31536000, immutable"
+		header @unversioned Cache-Control "no-cache"
 		root * /srv/dist
-		file_server
+		file_server {
+			precompressed br gzip
+		}
 	}
 
 	# Archivos de Vite con hash en el nombre: se pueden guardar para siempre

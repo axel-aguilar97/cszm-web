@@ -57,6 +57,9 @@ scp -r assets dist usuario@IP_DEL_VPS:/opt/cszm-web/
 ```
 
 Después de reempaquetar o recompilar el motor en tu PC, volvé a subir `dist/` (los jugadores bajan solo lo que cambió).
+`dist/engine` trae copias `.br` y `.gz` del motor (las arma `build/build-wasm.sh`): subirlas también, Caddy las sirve
+ya comprimidas. Si la imagen `cszm-web/wasm-builder` es anterior a diciembre de 2026, rehacerla (le falta `brotli`):
+`docker build -t cszm-web/wasm-builder:7.0.5 -f build/Dockerfile.wasm build`.
 
 ## 4. Secretos: `server/.env`
 

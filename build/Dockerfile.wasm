@@ -19,3 +19,8 @@ RUN cd /emsdk/upstream/emscripten \
 	done \
 	&& grep -q 'if (DYNCALLS && hasExportedSymbol' dist/modules-*.mjs \
 	&& rm -rf cache/js_output
+
+# Compresores para las copias .br/.gz de dist/engine (build-wasm.sh las arma; Caddy las sirve con "precompressed").
+# Capa aparte al final: agregarla no recompila SDL2.
+RUN apt-get update && apt-get install -y --no-install-recommends brotli \
+	&& rm -rf /var/lib/apt/lists/*

@@ -12,6 +12,12 @@ services:
     image: cszm-web/mod-dev:dev
     platform: linux/386
     restart: unless-stopped
+    # Logs de Docker con tope (en un VPS el driver por defecto crece sin límite): 5 x 20 MB comprimidos
+    logging:
+      driver: local
+      options:
+        max-size: "20m"
+        max-file: "5"
     environment:
       CSZM_SERVER_NAME: "cszm-web - DEV"
       CSZM_MAX_PLAYERS: "32"
@@ -39,6 +45,12 @@ services:
     image: cszm-web/mod-dev:dev
     platform: linux/386
     restart: unless-stopped
+    # Logs de Docker con tope (en un VPS el driver por defecto crece sin límite): 5 x 20 MB comprimidos
+    logging:
+      driver: local
+      options:
+        max-size: "20m"
+        max-file: "5"
     environment:
       CSZM_SERVER_NAME: "cszm-web - DEV 2"
       CSZM_MAX_PLAYERS: "16"

@@ -77,13 +77,18 @@ listInstance=(+maxplayers "${CSZM_MAX_PLAYERS:-32}" +map "${CSZM_START_MAP:-de_d
 
 szBinary="$szInstall/xash"
 [[ -x "$szBinary" ]] || szBinary="$(find "$szInstall" -maxdepth 1 -type f -perm -u+x -name 'xash*' | head -n1)"
-# Secreto compartido con cszm-proxy (IP real de los jugadores web); no se imprime
-listExtra=()
-if [[ -n "${CSZM_PROXY_SECRET:-}" ]]; then
-	listExtra+=(+sv_cszm_proxy_secret "$CSZM_PROXY_SECRET")
-fi
-bProxy=$([[ ${#listExtra[@]} -gt 0 ]] && echo si || echo no)
-# rcon (también llega por el proxy desde la consola del juego); no se imprime
-listExtra+=(+rcon_password "${CSZM_RCON_PASSWORD:-}")
+# Secreto compartido con cszm-proxy (IP real de los jugadores web) y rcon: van en un cfg solo legible por el
+# servidor y se cargan con +exec. En la línea de comandos cualquier usuario del VPS los veía con "ps".
+# Vacíos = IP real por proxy y rcon apagados. No se imprimen.
+szSecretsConfig="$szInstall/cstrike/cszm_secrets.cfg"
+(
+	umask 077
+	szProxySecret="${CSZM_PROXY_SECRET:-}"
+	szRconPassword="${CSZM_RCON_PASSWORD:-}"
+	printf '// Generado por entrypoint.sh en cada arranque: no editar ni copiar\nsv_cszm_proxy_secret "%s"\nrcon_password "%s"\n' \
+		"${szProxySecret//[$'\r\n\"']/}" "${szRconPassword//[$'\r\n\"']/}" > "$szSecretsConfig"
+)
+listExtra=(+exec cszm_secrets.cfg)
+bProxy=$([[ -n ${CSZM_PROXY_SECRET:-} ]] && echo si || echo no)
 echo "Iniciando $szBinary (mod ${CSZM_MOD:-?}, \"$szServerName\", ${listInstance[*]}) $* (IP real por proxy: $bProxy, rcon: $([[ -n ${CSZM_RCON_PASSWORD:-} ]] && echo si || echo no))"
 exec "$szBinary" -dedicated -game cstrike -port 27015 "${listExtra[@]}" "${listInstance[@]}" "$@"

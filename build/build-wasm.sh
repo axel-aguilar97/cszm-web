@@ -68,7 +68,7 @@ for szDir, _, listNames in os.walk(szRoot):
 	for szName in listNames:
 		szPath = os.path.join(szDir, szName)
 		szRel = os.path.relpath(szPath, szRoot).replace(os.sep, "/")
-		if szRel == "manifest.json":
+		if szRel == "manifest.json" or szRel.endswith((".br", ".gz")):
 			continue
 		with open(szPath, "rb") as fileIn:
 			szHash = hashlib.sha256(fileIn.read()).hexdigest()[:12]
@@ -77,6 +77,17 @@ listFiles.sort(key=lambda entry: entry["file"])
 with open(os.path.join(szRoot, "manifest.json"), "w") as fileOut:
 	json.dump({"files": listFiles}, fileOut, indent=2)
 PY
+}
+
+# Copias .br y .gz del motor y los .so (no de los .pk3: ya vienen comprimidos por dentro). Caddy las sirve con
+# "precompressed" (server/web/Caddyfile): una descarga nueva del motor baja de ~5,9 a ~1,6 MB y Caddy no comprime en
+# cada pedido. Se rehacen siempre: una copia vieja serviría un motor que no coincide con el manifest.
+compressEngine() {
+	find /dist -type f \( -name '*.br' -o -name '*.gz' \) -delete
+	find /dist -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.so' \) -print0 | while IFS= read -r -d '' szPath; do
+		brotli -q 11 -f -o "$szPath.br" "$szPath"
+		gzip -9 -k -f -n "$szPath"
+	done
 }
 
 case "$szTarget" in
@@ -88,6 +99,7 @@ case "$szTarget" in
 esac
 trimClientExtras
 writeManifest
+compressEngine
 
 echo "== salida =="
-find /dist -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.so' \) -printf '%10s  %P\n' | sort -k2
+find /dist -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.so' -o -name '*.br' \) -printf '%10s  %P\n' | sort -k2

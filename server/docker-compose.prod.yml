@@ -13,6 +13,12 @@ services:
       dockerfile: server/web/Dockerfile
     image: cszm-web/web:prod
     restart: unless-stopped
+    # Logs de Docker con tope (en un VPS el driver por defecto crece sin límite): 5 x 20 MB comprimidos
+    logging:
+      driver: local
+      options:
+        max-size: "20m"
+        max-file: "5"
     environment:
       # Dominio del sitio: Caddy saca el certificado HTTPS solo (el DNS del dominio tiene que apuntar al VPS)
       CSZM_SITE_ADDRESS: "${CSZM_DOMAIN:?falta CSZM_DOMAIN en server/.env}"
