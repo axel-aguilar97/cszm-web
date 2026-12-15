@@ -324,6 +324,39 @@ errores en la consola. `tsc`, `go vet` y `gofmt` limpios.
 **Pendiente para la ronda 4:** todos los servidores bajan los mismos paquetes; el paquete propio de cada mod todavía no
 se usa.
 
+## Ronda 4 — paquetes por mod, hecha (15/12/2026)
+
+**`tools/pack_assets.py`** (sin argumentos empaqueta lo de todos los mods; los argumentos son mapas extra):
+- Base para todos: `valve-core`, `cstrike-core`, `map-textures` (texturas de los mapas de todos los mods) y
+  `cstrike-zpl` (archivos propios comunes, `content/`).
+- Un `map-<nombre>.pk3` por mapa de algún `mods/<id>/mod.json`. Avisa si el `mapcycle.txt` de un mod nombra mapas que
+  no están en su `mod.json` (esos no se empaquetan: el jugador no los tendría).
+- `mod-<id>.pk3` con `mods/<id>/content/cstrike/` (sin `.gitkeep`). Un mod sin recursos propios no tiene pk3.
+- `manifest.json`: `valve`, `cstrike` (base), `maps` (`{nombre: pk3}`), `mods` (`{id: {packs, maps}}`), `loose`.
+- Borra de `dist/packs` los `map-*`/`mod-*` que ya no corresponden.
+- **Prioridad:** el motor monta los .pk3 de cada carpeta en orden alfabético y gana el último
+  (`filesystem/searchpath.c`): `mod-<id>.pk3` pisa a `cstrike-core.pk3` y a `map-*.pk3`. Un mod puede reemplazar un
+  modelo, sonido o sprite original poniendo el archivo con la misma ruta en su `content/cstrike/`.
+- **Arreglo (ya pasaba antes):** los archivos armados en memoria (cfg filtrados y .wad recortados) se guardaban con la
+  hora actual, así que `valve-core`, `cstrike-core` y `map-textures` cambiaban de hash en cada empaquetado y cada
+  jugador volvía a bajar ~92 MB. Ahora llevan fecha fija: empaquetar dos veces da los mismos hashes.
+
+**Página:**
+- Baja la base + `mod-<id>.pk3` del mod del servidor elegido (si tiene) + los mapas de ese mod. Si el manifest no tiene
+  ese mod o un mapa, avisa que falta correr `tools/pack_assets.py`.
+- La limpieza de la caché conserva los paquetes de **todos** los mods del manifest: cambiar de servidor no borra ni
+  vuelve a bajar lo de otro mod.
+- El servidor ya tenía los recursos del mod (la imagen copia `mods/<id>/content/`, ronda 2): servidor y jugador ven
+  los mismos archivos.
+
+**Probado:** con un `.cfg` temporal en `mods/dev/content/cstrike/`: se armó `mod-dev.pk3`, la página lo bajó al
+entrar a `dev-1` (`/packs/mod-dev.pk3`), el motor lo montó y `exec prueba_mod.cfg` escribió su mensaje en la consola.
+Sin el archivo, el empaquetado borró `mod-dev.pk3` y el mod quedó con `packs: []`. Empaquetar dos veces seguidas dio
+los mismos hashes. `tsc` limpio.
+
+**Pendiente:** bajar un mapa cuando el servidor cambia a uno que el jugador no tiene (hoy se bajan todos los del mod
+al entrar); con muchos mapas por mod conviene hacerlo a pedido.
+
 ## 11. Preguntas abiertas
 
 - ¿Renombrar también los prefijos internos (`ZPL_`, `zplWeb`, `zpl-*`) o dejarlos?

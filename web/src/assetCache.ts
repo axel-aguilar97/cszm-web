@@ -12,10 +12,28 @@ export interface PackEntry {
   hash: string;
 }
 
+export interface ModPacks {
+  packs: PackEntry[]; // mod-<id>.pk3 (vacío si el mod no tiene recursos propios)
+  maps: string[]; // claves de PackManifest.maps
+}
+
+// dist/packs/manifest.json (tools/pack_assets.py): base para todos + por mod sus paquetes y mapas
 export interface PackManifest {
   valve: PackEntry[];
   cstrike: PackEntry[];
+  maps: Record<string, PackEntry>;
+  mods: Record<string, ModPacks>;
   loose: PackEntry[]; // archivos sueltos, file = '<juego>/<ruta>'
+}
+
+// Todos los paquetes del manifest (de todos los mods): lo que la caché puede conservar
+export function allPackEntries(manifest: PackManifest): PackEntry[] {
+  return [
+    ...manifest.valve,
+    ...manifest.cstrike,
+    ...Object.values(manifest.maps),
+    ...Object.values(manifest.mods).flatMap((mod) => mod.packs),
+  ];
 }
 
 // Archivos del motor y del cliente (dist/engine/manifest.json, lo escribe build/build-wasm.sh)
@@ -40,7 +58,8 @@ export function fetchEngineManifest(): Promise<EngineManifest> {
 }
 
 // Borra de la caché todo lo que no esté en listKeepUrls (versiones anteriores de los paquetes y del motor).
-// Sin esto cada reempaquetado dejaba ~200 MB más guardados en el navegador.
+// Sin esto cada reempaquetado dejaba ~200 MB más guardados en el navegador. listKeepUrls lleva los paquetes de
+// todos los mods, no solo los del servidor de esta partida: cambiar de servidor no vuelve a bajar lo ya guardado.
 export async function pruneCache(listKeepUrls: string[]): Promise<number> {
   const setKeep = new Set(listKeepUrls.map((szUrl) => new URL(szUrl, location.href).href));
   let iDeleted = 0;

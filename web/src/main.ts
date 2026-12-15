@@ -1,5 +1,5 @@
 import './style.css';
-import { fetchCached, fetchEngineManifest, fetchManifest, pruneCache, type PackEntry } from './assetCache';
+import { allPackEntries, fetchCached, fetchEngineManifest, fetchManifest, pruneCache, type PackEntry } from './assetCache';
 import {
   BASE_DIR, createEngine, executeCommand, getVoiceStats, isInGame, setMicAllowed, startEngine,
   type GameFile, type XashModule,
@@ -172,9 +172,15 @@ interface Downloads {
   engineVersions: Record<string, string>; // xash.js / xash.wasm -> hash (para ?v=)
 }
 
-async function downloadAll(): Promise<Downloads> {
+// Base para todos + paquete propio del mod del servidor elegido + sus mapas
+async function downloadAll(szMod: string): Promise<Downloads> {
   const [manifest, engineManifest] = await Promise.all([fetchManifest(), fetchEngineManifest()]);
+  const modPacks = manifest.mods?.[szMod];
+  if (!modPacks) {
+    throw new Error(`Faltan los recursos del mod "${szMod}" (¿corriste tools/pack_assets.py?)`);
+  }
   const listJobs: Array<{ url: string; path: string; size: number }> = [];
+  const listKeepUrls: string[] = [];
   const engineVersions: Record<string, string> = {};
 
   for (const entry of engineManifest.files) {
@@ -191,6 +197,14 @@ async function downloadAll(): Promise<Downloads> {
   };
   addPacks('valve', manifest.valve);
   addPacks('cstrike', manifest.cstrike);
+  addPacks('cstrike', modPacks.packs);
+  addPacks('cstrike', modPacks.maps.map((szMap) => {
+    const entry = manifest.maps[szMap];
+    if (!entry) {
+      throw new Error(`Falta el mapa ${szMap} del mod ${szMod} (¿corriste tools/pack_assets.py?)`);
+    }
+    return entry;
+  }));
   for (const loose of manifest.loose) {
     listJobs.push({ url: `/packs/${loose.file}?v=${loose.hash}`, path: `${BASE_DIR}/${loose.file}`, size: loose.size });
   }
@@ -213,8 +227,10 @@ async function downloadAll(): Promise<Downloads> {
       return { path: job.path, data: bufData } satisfies GameFile;
     }),
   );
-  // Con todo bajado, lo que quedó de versiones anteriores ya no sirve
-  void pruneCache(listJobs.map((job) => job.url)).then((iDeleted) => {
+  // Con todo bajado, lo que quedó de versiones anteriores ya no sirve (lo de otros mods se conserva)
+  listKeepUrls.push(...listJobs.map((job) => job.url));
+  listKeepUrls.push(...allPackEntries(manifest).map((pack) => `/packs/${pack.file}?v=${pack.hash}`));
+  void pruneCache(listKeepUrls).then((iDeleted) => {
     if (iDeleted) {
       appendLog(`[web] caché: ${iDeleted} archivos de versiones anteriores borrados`, false);
     }
@@ -398,7 +414,7 @@ async function startGame(): Promise<void> {
   g_elProgress.hidden = false;
   try {
     setStatus('Descargando recursos…');
-    const { files: listFiles, engineVersions } = await downloadAll();
+    const { files: listFiles, engineVersions } = await downloadAll(server.mod);
 
     setStatus('Conectando con el servidor…');
     g_channel = await openGameChannel('/rtc', g_szServerId, (szLine) => appendLog(szLine, false));

@@ -3,13 +3,20 @@
 Salida en dist/packs/:
   valve-core.pk3      -> valve/ sin lo que CS no usa (mapas y música de HL, overviews...)
   cstrike-core.pk3    -> cstrike/ sin mapas ni binarios
-  map-<nombre>.pk3    -> cada mapa pedido (bsp + res/txt/wad propios si existen)
-  map-textures.pk3    -> los .wad de texturas recortados: solo las que usan los mapas pedidos
-  <juego>-zpl.pk3     -> archivos propios del proyecto (content/<juego>/, sí van al repo)
+  map-<nombre>.pk3    -> cada mapa de algún mod (bsp + res/txt/wad propios si existen)
+  map-textures.pk3    -> los .wad de texturas recortados: solo las que usan esos mapas
+  <juego>-zpl.pk3     -> archivos propios comunes a todos los mods (content/<juego>/, sí van al repo)
+  mod-<id>.pk3        -> recursos propios de cada mod (mods/<id>/content/cstrike/); si el mod no tiene, no hay pk3
   <juego>/liblist.gam -> sueltos: el motor detecta cada juego por este archivo en disco
-  manifest.json       -> archivos, tamaños y hash corto (para versionar la caché del navegador)
+  manifest.json       -> archivos, tamaños y hash corto (para versionar la caché del navegador), y por mod sus
+                         paquetes y mapas: la página baja la base + lo del mod del servidor elegido
 
-Uso:  python tools/pack_assets.py [mapa1 mapa2 ...]      (por defecto: de_dust2)
+Prioridad en el motor: los .pk3 de una carpeta se montan en orden alfabético y gana el último, así que mod-<id>.pk3
+pisa a cstrike-core.pk3 y a map-*.pk3 (un mod puede reemplazar un modelo o un sonido original).
+
+Mapas: los de "maps" en cada mods/<id>/mod.json (avisa si el mapcycle.txt del mod nombra otros).
+
+Uso:  python tools/pack_assets.py [mapa1 mapa2 ...]      (mapas extra, además de los de los mods)
 """
 import hashlib
 import io
@@ -22,6 +29,7 @@ from pathlib import Path
 g_szRoot = Path(__file__).resolve().parent.parent
 g_szAssets = g_szRoot / "assets"
 g_szContent = g_szRoot / "content"
+g_szMods = g_szRoot / "mods"
 g_szOut = g_szRoot / "dist" / "packs"
 
 # Carpetas/archivos (relativos a cada juego) que no se empaquetan en el core
@@ -84,6 +92,15 @@ def filterCfg(bufData):
     return "".join(listKept).encode("latin-1")
 
 
+def writeBytes(zipOut, szInside, bufData):
+    """Archivo armado en memoria con fecha fija: writestr con un nombre usa la hora actual y el hash del pk3 cambiaba
+    en cada empaquetado (todos los jugadores volvían a bajar ~92 MB aunque nada hubiera cambiado)."""
+    info = zipfile.ZipInfo(szInside, date_time=(1980, 1, 1, 0, 0, 0))
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o644 << 16
+    zipOut.writestr(info, bufData, compresslevel=6)
+
+
 def describePack(szName, iFiles):
     """Entrada del manifest de un .pk3 ya escrito (y una línea de resumen)."""
     szPath = g_szOut / szName
@@ -99,7 +116,7 @@ def writePack(szName, listFiles):
     with zipfile.ZipFile(szPath, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zipOut:
         for pathDisk, szInside in sorted(listFiles, key=lambda t: t[1]):
             if szInside.lower() in g_listFilteredCfg:
-                zipOut.writestr(szInside, filterCfg(pathDisk.read_bytes()))
+                writeBytes(zipOut, szInside, filterCfg(pathDisk.read_bytes()))
             else:
                 zipOut.write(pathDisk, szInside)
     return describePack(szName, len(listFiles))
@@ -124,6 +141,35 @@ def collectContent(szGame):
         return []
     return [(pathFile, pathFile.relative_to(pathBase).as_posix())
             for pathFile in pathBase.rglob("*") if pathFile.is_file()]
+
+
+def loadMods():
+    """{id: lista de mapas} de mods/*/mod.json. Avisa si el mapcycle del mod nombra mapas que no están en la lista."""
+    dictMods = {}
+    for pathModFile in sorted(g_szMods.glob("*/mod.json")):
+        szId = pathModFile.parent.name
+        listMaps = json.loads(pathModFile.read_text(encoding="utf-8")).get("maps", [])
+        if not listMaps:
+            raise SystemExit(f"mods/{szId}/mod.json no tiene mapas")
+        pathCycle = pathModFile.parent / "overlay" / "cstrike" / "mapcycle.txt"
+        if pathCycle.is_file():
+            for szLine in pathCycle.read_text(encoding="latin-1").splitlines():
+                szMap = szLine.split("//", 1)[0].strip()
+                if szMap and szMap not in listMaps:
+                    print(f"  aviso: mods/{szId}/.../mapcycle.txt nombra {szMap}, que no está en su mod.json (no se empaqueta)")
+        dictMods[szId] = listMaps
+    if not dictMods:
+        raise SystemExit("No hay ningún mod en mods/*/mod.json")
+    return dictMods
+
+
+def collectModContent(szMod):
+    """Recursos propios del mod (mods/<id>/content/cstrike/), sin los .gitkeep."""
+    pathBase = g_szMods / szMod / "content" / "cstrike"
+    if not pathBase.is_dir():
+        return []
+    return [(pathFile, pathFile.relative_to(pathBase).as_posix())
+            for pathFile in pathBase.rglob("*") if pathFile.is_file() and pathFile.name != ".gitkeep"]
 
 
 def collectMap(szMap):
@@ -229,18 +275,23 @@ def writeMemoryPack(szName, listFiles):
     szPath = g_szOut / szName
     with zipfile.ZipFile(szPath, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zipOut:
         for szInside, bufData in sorted(listFiles):
-            zipOut.writestr(szInside, bufData)
+            writeBytes(zipOut, szInside, bufData)
     return describePack(szName, len(listFiles))
 
 
 def main():
-    listMaps = sys.argv[1:] or ["de_dust2"]
+    dictMods = loadMods()
+    listMaps = []
+    for szMap in [szMap for listModMaps in dictMods.values() for szMap in listModMaps] + sys.argv[1:]:
+        if szMap not in listMaps:
+            listMaps.append(szMap)
     for szGame in ("valve", "cstrike"):
         if not (g_szAssets / szGame / "liblist.gam").is_file():
             raise SystemExit(f"Falta assets/{szGame}: correr tools/import_assets.sh primero")
 
     g_szOut.mkdir(parents=True, exist_ok=True)
-    dictManifest = {"valve": [], "cstrike": [], "loose": []}
+    # valve/cstrike: base para todos; maps: un pk3 por mapa; mods: paquetes y mapas de cada mod
+    dictManifest = {"valve": [], "cstrike": [], "maps": {}, "mods": {}, "loose": []}
     for szGame in ("valve", "cstrike"):
         pathLoose = g_szOut / szGame / "liblist.gam"
         pathLoose.parent.mkdir(parents=True, exist_ok=True)
@@ -251,13 +302,26 @@ def main():
     dictManifest["valve"].append(writePack("valve-core.pk3", collectGame("valve")))
     dictManifest["cstrike"].append(writePack("cstrike-core.pk3", collectGame("cstrike")))
     for szMap in listMaps:
-        dictManifest["cstrike"].append(writePack(f"map-{szMap}.pk3", collectMap(szMap)))
+        dictManifest["maps"][szMap] = writePack(f"map-{szMap}.pk3", collectMap(szMap))
     print("Texturas de los mapas:")
     dictManifest["cstrike"].append(writeMemoryPack("map-textures.pk3", collectTextureWads(listMaps)))
     for szGame in ("valve", "cstrike"):
         listContent = collectContent(szGame)
         if listContent:
             dictManifest[szGame].append(writePack(f"{szGame}-zpl.pk3", listContent))
+    for szMod, listModMaps in dictMods.items():
+        listModContent = collectModContent(szMod)
+        listPacks = [writePack(f"mod-{szMod}.pk3", listModContent)] if listModContent else []
+        dictManifest["mods"][szMod] = {"packs": listPacks, "maps": listModMaps}
+        print(f"mod {szMod}: {len(listModContent)} archivos propios, mapas {', '.join(listModMaps)}")
+
+    # Paquetes de mapas o mods que ya no corresponden (mapa fuera de los mods, mod sin recursos): fuera de dist/packs
+    setWritten = {dictEntry["file"] for dictEntry in dictManifest["maps"].values()}
+    setWritten |= {dictPack["file"] for dictMod in dictManifest["mods"].values() for dictPack in dictMod["packs"]}
+    for pathOld in list(g_szOut.glob("map-*.pk3")) + list(g_szOut.glob("mod-*.pk3")):
+        if pathOld.name != "map-textures.pk3" and pathOld.name not in setWritten:
+            pathOld.unlink()
+            print(f"borrado {pathOld.name} (ningún mod lo usa o el mod ya no tiene recursos propios)")
 
     (g_szOut / "manifest.json").write_text(json.dumps(dictManifest, indent=2), encoding="utf-8")
     print("manifest.json escrito")
