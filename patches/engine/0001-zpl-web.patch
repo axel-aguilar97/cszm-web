@@ -1,18 +1,24 @@
 diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
-index 86a19cf9..64453d86 100644
+index 86a19cf9..7ce611bc 100644
 --- a/engine/client/cl_main.c
 +++ b/engine/client/cl_main.c
-@@ -24,6 +24,9 @@ GNU General Public License for more details.
+@@ -24,6 +24,15 @@ GNU General Public License for more details.
  #include "vid_common.h"
  #include "pm_local.h"
  #include "multi_emulator.h"
 +#if XASH_EMSCRIPTEN
 +#include "platform/emscripten/zpl_web.h" // ZPL Web: eventos para la página
 +#endif
++
++#if XASH_EMSCRIPTEN
++// ZPL Web: true mientras CL_Reconnect_f desconecta para volver a entrar (cambio de mapa).
++// Ese CL_Disconnect no es una salida: la página no debe volver al inicio.
++static qboolean g_bZplWebReconnecting = false;
++#endif
  
  #define CL_CONNECTION_TIMEOUT 15.0f
  #define CL_CONNECTION_RETRIES 5
-@@ -329,6 +332,9 @@ static void CL_CheckClientState( void )
+@@ -329,6 +338,9 @@ static void CL_CheckClientState( void )
  	if(( cls.state == ca_connected || cls.state == ca_validate ) && ( cls.signon == SIGNONS ))
  	{
  		cls.state = ca_active;
@@ -22,11 +28,19 @@ index 86a19cf9..64453d86 100644
  		cls.changelevel = false;		// changelevel is done
  		cls.changedemo = false;		// changedemo is done
  		cl.first_frame = true;		// first rendering frame
-@@ -1802,6 +1808,11 @@ void CL_Disconnect( void )
+@@ -1802,6 +1814,19 @@ void CL_Disconnect( void )
  	cls.signon = 0;
  	cls.net_protocol = PROTO_CURRENT;
  
 +#if XASH_EMSCRIPTEN
++	if( g_bZplWebReconnecting )
++	{
++		// ZPL Web: cambio de mapa (el servidor mandó "reconnect"); el motor vuelve a conectarse solo.
++		// Tampoco se abre el menú principal de mainui: la página tapa el motor hasta el próximo "active".
++		zplWebEvent( "changelevel", NULL );
++		return;
++	}
++
 +	// ZPL Web: la página vuelve al inicio en vez de mostrar el menú del juego
 +	zplWebEvent( "disconnected", NULL );
 +#endif
@@ -34,7 +48,23 @@ index 86a19cf9..64453d86 100644
  	// back to menu in non-developer mode
  	if( host_developer.value || cls.key_dest == key_menu )
  		return;
-@@ -2876,6 +2887,8 @@ static void CL_ErrorMsg( const char *c, const char *args, netadr_t from, sizebuf
+@@ -1937,7 +1962,15 @@ static void CL_Reconnect_f( void )
+ 		connprotocol_t proto = cls.net_protocol;
+ 
+ 		if( cls.state >= ca_connected )
++		{
++#if XASH_EMSCRIPTEN
++			g_bZplWebReconnecting = true;
++			CL_Disconnect();
++			g_bZplWebReconnecting = false;
++#else
+ 			CL_Disconnect();
++#endif
++		}
+ 
+ 		cls.connect_time = MAX_HEARTBEAT;	// fire immediately
+ 		cls.demonum = cls.movienum = -1;	// not in the demo loop now
+@@ -2876,6 +2909,8 @@ static void CL_ErrorMsg( const char *c, const char *args, netadr_t from, sizebuf
  {
  	char formatted_msg[MAX_VA_STRING];
  
@@ -43,7 +73,7 @@ index 86a19cf9..64453d86 100644
  	if( !CL_IsFromConnectingServer( from ))
  		return;
  
-@@ -2896,6 +2909,13 @@ static void CL_ErrorMsg( const char *c, const char *args, netadr_t from, sizebuf
+@@ -2896,6 +2931,13 @@ static void CL_ErrorMsg( const char *c, const char *args, netadr_t from, sizebuf
  			Q_snprintf( formatted_msg, sizeof( formatted_msg ), "^3Server message^7\n%s", args + 1 );
  	}
  
@@ -57,8 +87,60 @@ index 86a19cf9..64453d86 100644
  	// in case we're in console or it's classic mainui which doesn't support messageboxes
  	if( !UI_IsVisible() || !UI_ShowMessageBox( formatted_msg ))
  		Msg( "%s\n", formatted_msg );
+diff --git a/engine/client/cl_netgraph.c b/engine/client/cl_netgraph.c
+index fa40bf1a..49efe10d 100644
+--- a/engine/client/cl_netgraph.c
++++ b/engine/client/cl_netgraph.c
+@@ -648,8 +648,11 @@ void SCR_DrawNetGraph( void )
+ 	kbutton_t *in_graph;
+ 	int   graphtype;
+ 
++#if !XASH_EMSCRIPTEN
++	// ZPL Web: sin consola, net_graph sigue disponible (lo activa Opciones > Video)
+ 	if( !host.allow_console )
+ 		return;
++#endif
+ 
+ 	if( cls.state != ca_active )
+ 		return;
+diff --git a/engine/client/console.c b/engine/client/console.c
+index 8afd70bd..b1427dda 100644
+--- a/engine/client/console.c
++++ b/engine/client/console.c
+@@ -15,6 +15,9 @@ GNU General Public License for more details.
+ 
+ #include "common.h"
+ #include "client.h"
++#if XASH_EMSCRIPTEN
++#include "platform/emscripten/zpl_web.h" // ZPL Web: el chat se escribe en la página
++#endif
+ #include "keydefs.h"
+ #include "protocol.h"		// get the protocol version
+ #include "con_nprint.h"
+@@ -284,6 +287,10 @@ static void Con_MessageMode_f( void )
+ 		Q_strncpy( con.chat_cmd, Cmd_Argv( 1 ), sizeof( con.chat_cmd ));
+ 	else Q_strncpy( con.chat_cmd, "say", sizeof( con.chat_cmd ));
+ 
++#if XASH_EMSCRIPTEN
++	if( zplWebOpenChat( con.chat_cmd ))
++		return;
++#endif
+ 	Key_SetKeyDest( key_message );
+ }
+ 
+@@ -297,6 +304,10 @@ static void Con_MessageMode2_f( void )
+ 	g_messagemode_privileged = Cmd_CurrentCommandIsPrivileged();
+ 
+ 	Q_strncpy( con.chat_cmd, "say_team", sizeof( con.chat_cmd ));
++#if XASH_EMSCRIPTEN
++	if( zplWebOpenChat( con.chat_cmd ))
++		return;
++#endif
+ 	Key_SetKeyDest( key_message );
+ }
+ 
 diff --git a/engine/client/dll_int/cl_gameui.c b/engine/client/dll_int/cl_gameui.c
-index 57b4dadf..05687490 100644
+index 57b4dadf..11b65fcc 100644
 --- a/engine/client/dll_int/cl_gameui.c
 +++ b/engine/client/dll_int/cl_gameui.c
 @@ -20,6 +20,10 @@ GNU General Public License for more details.
@@ -72,7 +154,19 @@ index 57b4dadf..05687490 100644
  
  static void 	UI_UpdateUserinfo( void );
  
-@@ -76,8 +80,25 @@ void UI_MouseMove( int x, int y )
+@@ -27,6 +31,11 @@ gameui_static_t	gameui;
+ 
+ static void UI_ToggleAllowConsole_f( void )
+ {
++#if XASH_EMSCRIPTEN
++	// ZPL Web: un bind o un cfg no puede desbloquear la consola si el motor no arrancó con -console
++	if( !host.allow_console_init )
++		return;
++#endif
+ 	host.allow_console = host.allow_console_init = true;
+ 
+ 	if( gameui.globals )
+@@ -76,8 +85,25 @@ void UI_MouseMove( int x, int y )
  	gameui.dllFuncs.pfnMouseMove( x, y );
  }
  
@@ -89,7 +183,7 @@ index 57b4dadf..05687490 100644
  {
 +#if XASH_EMSCRIPTEN
 +	// ZPL Web: en partida, el menú es el de la página (Volver, Opciones, Salir...)
-+	if( fActive && cls.state == ca_active && zplWebIsMenuOverride( ))
++	if( fActive && cls.state == ca_active )
 +	{
 +		zplWebEvent( "menu", NULL );
 +		return;
@@ -98,6 +192,74 @@ index 57b4dadf..05687490 100644
  	if( !gameui.hInstance )
  	{
  		if( !fActive )
+diff --git a/engine/client/input/in_keys.c b/engine/client/input/in_keys.c
+index 82f733b2..29850c03 100644
+--- a/engine/client/input/in_keys.c
++++ b/engine/client/input/in_keys.c
+@@ -18,6 +18,9 @@ GNU General Public License for more details.
+ #include "client.h"
+ #include "vgui_draw.h"
+ #include "platform/platform.h"
++#if XASH_EMSCRIPTEN
++#include "platform/emscripten/zpl_web.h" // ZPL Web: avisa a la página a dónde va el teclado
++#endif
+ 
+ typedef struct
+ {
+@@ -1043,6 +1046,19 @@ void GAME_EXPORT Key_SetKeyDest( int key_dest )
+ 		Host_Error( "%s: wrong destination (%i)\n", __func__, key_dest );
+ 		break;
+ 	}
++
++#if XASH_EMSCRIPTEN
++	// ZPL Web: la página no abre su menú de compra con la B mientras se escribe en el chat o la consola
++	{
++		static int iLastDest = -1;
++		static const char *szDestNames[] = { "console", "game", "menu", "message" }; // orden de keydest_t
++		if( cls.key_dest != iLastDest && cls.key_dest >= 0 && cls.key_dest < (int)ARRAYSIZE( szDestNames ))
++		{
++			iLastDest = cls.key_dest;
++			zplWebEvent( "keydest", szDestNames[cls.key_dest] );
++		}
++	}
++#endif
+ }
+ 
+ /*
+diff --git a/engine/client/parse/cl_parse.c b/engine/client/parse/cl_parse.c
+index 2aaa0547..82c207d9 100644
+--- a/engine/client/parse/cl_parse.c
++++ b/engine/client/parse/cl_parse.c
+@@ -914,7 +914,12 @@ static void CL_ParseServerData( sizebuf_t *msg, connprotocol_t proto )
+ 	if( cl.maxclients > 1 )
+ 	{
+ 		// allow console in multiplayer games
++#if XASH_EMSCRIPTEN
++		// ZPL Web: la consola queda cerrada para los jugadores; solo se abre con -console (?dev en la página)
++		host.allow_console = host.allow_console_init;
++#else
+ 		host.allow_console = true;
++#endif
+ 
+ 		// loading user settings
+ 		CSCR_LoadDefaultCVars( "user.scr" );
+diff --git a/engine/client/parse/cl_qparse.c b/engine/client/parse/cl_qparse.c
+index 5d315042..330d9a7e 100644
+--- a/engine/client/parse/cl_qparse.c
++++ b/engine/client/parse/cl_qparse.c
+@@ -220,7 +220,12 @@ static void CL_ParseQuakeServerInfo( sizebuf_t *msg )
+ 	if( cl.maxclients > 1 )
+ 	{
+ 		// allow console in multiplayer games
++#if XASH_EMSCRIPTEN
++		// ZPL Web: la consola queda cerrada para los jugadores; solo se abre con -console (?dev en la página)
++		host.allow_console = host.allow_console_init;
++#else
+ 		host.allow_console = true;
++#endif
+ 
+ 		// loading user settings
+ 		CSCR_LoadDefaultCVars( "user.scr" );
 diff --git a/engine/client/sound/voice.c b/engine/client/sound/voice.c
 index c44345d0..6d5d4792 100644
 --- a/engine/client/sound/voice.c
@@ -220,7 +382,7 @@ index c44345d0..6d5d4792 100644
  	voice.initialized = true;
  	return true;
 diff --git a/engine/common/host.c b/engine/common/host.c
-index 42ae8050..153d1037 100644
+index 42ae8050..7a7f13da 100644
 --- a/engine/common/host.c
 +++ b/engine/common/host.c
 @@ -23,6 +23,7 @@ GNU General Public License for more details.
@@ -243,7 +405,31 @@ index 42ae8050..153d1037 100644
  	switch( host.status )
  	{
  	case HOST_NOFOCUS:
-@@ -1367,6 +1373,9 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
+@@ -559,8 +565,23 @@ static qboolean Host_Autosleep( double dt, double scale )
+ 	int sleep = Host_CalcSleep();
+ 	if( sleep <= 0 ) // no sleeps between frames, much simpler code
+ 	{
++#if XASH_EMSCRIPTEN
++		// ZPL Web: el bucle despierta solo con cada refresco de la pantalla (requestAnimationFrame).
++		// Comparando el dt suelto, fps_max 100 en 240 Hz daba 80 FPS (un frame cada 3 vueltas).
++		// Se arrastra lo que sobró del frame anterior para que el promedio sea el pedido.
++		static double flCarry;
++		const double flTarget = targetframetime * scale;
++
++		if( dt + flCarry < flTarget )
++			return false;
++
++		flCarry = dt + flCarry - flTarget;
++		if( flCarry > flTarget ) // después de una pausa larga no se recupera de golpe
++			flCarry = 0.0;
++#else
+ 		if( dt < targetframetime * scale )
+ 			return false;
++#endif
+ 	}
+ 	else
+ 	{
+@@ -1367,6 +1388,9 @@ int EXPORT Host_Main( int argc, char **argv, const char *progname, int bChangeGa
  		double newtime = Platform_DoubleTime();
  		COM_Frame( newtime - oldtime );
  		oldtime = newtime;
@@ -286,10 +472,10 @@ index 06fd730b..2059bf4d 100644
  		int err = WSAGetLastError();
 diff --git a/engine/platform/emscripten/zpl_web.c b/engine/platform/emscripten/zpl_web.c
 new file mode 100644
-index 00000000..12d259b0
+index 00000000..f212a451
 --- /dev/null
 +++ b/engine/platform/emscripten/zpl_web.c
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,262 @@
 +/*
 +zpl_web.c - ZPL Web: puente entre el motor y el shell JS (red y consola)
 +
@@ -311,6 +497,7 @@ index 00000000..12d259b0
 +#include <netinet/in.h>
 +#include <arpa/inet.h>
 +#include "common.h"
++#include "client.h" // cls.state (zplWebOpenChat)
 +#include "zpl_web.h"
 +
 +// Los fd virtuales empiezan lejos de los reales para no chocar con archivos abiertos
@@ -408,8 +595,11 @@ index 00000000..12d259b0
 +// Eventos del motor para la página: Module.zplOnEvent( szName, szText )
 +//   "active"       -> entró a la partida
 +//   "disconnected" -> se desconectó (salió, lo echaron, se cayó el servidor)
++//   "changelevel"  -> cambio de mapa: el motor se reconecta solo y vuelve a mandar "active"
 +//   "error"        -> mensaje del servidor al rechazar o echar (ej. "You are banned!")
 +//   "menu"         -> el jugador pidió el menú (Escape) durante la partida
++//   "keydest"      -> a dónde va el teclado: game, console, message (chat) o menu
++//   "chat"         -> messagemode/messagemode2 con la UI web: la página abre su campo (texto = comando: say, say_team...)
 +EM_JS( void, zplJsEvent, ( const char *szName, const char *szText ), {
 +	const onEvent = Module.zplOnEvent;
 +	if( !onEvent )
@@ -426,17 +616,13 @@ index 00000000..12d259b0
 +	zplJsEvent( szName, szText );
 +}
 +
-+// Con la página propia, Escape en partida abre el menú de la web y no el menú principal del juego
-+static qboolean g_bZplWebMenu = true;
-+
-+EMSCRIPTEN_KEEPALIVE void zplWebSetMenuOverride( int bEnabled )
++// messagemode con la UI web (zpl_webui 1, la del cliente): la página escribe el mensaje y manda "<comando> \"texto\""
++qboolean zplWebOpenChat( const char *szCommand )
 +{
-+	g_bZplWebMenu = bEnabled != 0;
-+}
-+
-+qboolean zplWebIsMenuOverride( void )
-+{
-+	return g_bZplWebMenu;
++	if( !Cvar_VariableInteger( "zpl_webui" ) || cls.state != ca_active )
++		return false;
++	zplJsEvent( "chat", szCommand );
++	return true;
 +}
 +
 +#endif // XASH_EMSCRIPTEN
@@ -446,21 +632,104 @@ index 00000000..12d259b0
 +SDL (con ASYNCIFY) cedía con emscripten_sleep(0) en cada swap: un setTimeout sin relación con el
 +refresco, y entre frames el motor esperaba girando (nanosleep). Ahora cada vuelta espera el próximo
 +requestAnimationFrame: los frames salen alineados con la pantalla y el hilo queda libre entre medio.
-+Con la pestaña oculta rAF se detiene: se usa setTimeout (el navegador lo frena, pero la red sigue).
++
++Sin rAF (página oculta, ventana minimizada o tapada, pestaña de fondo que el navegador no dibuja
++aunque diga "visible") el navegador también frena los setTimeout de la página a 1 por segundo o
++menos: la conexión casi no avanzaba y el jugador entraba tarde o no entraba. Por eso:
++  - si la página está oculta, o el último rAF no llegó en STALL_MS, cada vuelta espera un tic de
++    un Worker (sus timers no se frenan igual), cada TICK_MS: la red y la partida siguen;
++  - mientras tanto queda un rAF pedido: cuando vuelve a llegar, se vuelve al modo sincronizado.
 +Module.zplFrameStats junta tiempos para medir (zpl.frameStats() en el shell).
 +*/
 +EM_ASYNC_JS( void, zplJsWaitFrame, ( void ), {
++	const TICK_MS = 20;  // ~50 vueltas por segundo sin rAF
++	const STALL_MS = 100; // un rAF que tarda más que esto = la página no se está dibujando
++
 +	const flNow = performance.now();
 +	const stats = Module.zplFrameStats || ( Module.zplFrameStats = { listWork: [], iLoops: 0, flResume: flNow } );
 +	stats.listWork.push( flNow - stats.flResume );
 +	if( stats.listWork.length > 4096 )
 +		stats.listWork.splice( 0, 2048 );
 +	stats.iLoops++;
++
++	if( !Module.zplTicker )
++	{
++		// Worker: {iInterval} arranca (o con 0 frena) los tics; {iOnce, iId} avisa una vez
++		const szSource = 'let t = null; onmessage = (e) => { const m = e.data;'
++			+ ' if (m.iOnce) { setTimeout(() => postMessage(m.iId), m.iOnce); return; }'
++			+ ' clearInterval(t); t = m.iInterval > 0 ? setInterval(() => postMessage(0), m.iInterval) : null; };';
++		const ticker = { listTick: [], mapOnce: new Map(), iNextId: 1, bTicking: false, bStalled: false, bRafPending: false, worker: null };
++		try {
++			ticker.worker = new Worker( URL.createObjectURL( new Blob( [szSource], { type: 'text/javascript' } ) ) );
++			ticker.worker.onmessage = ( event ) => {
++				if( event.data === 0 )
++				{
++					const listTick = ticker.listTick;
++					ticker.listTick = [];
++					listTick.forEach( ( resolve ) => resolve() );
++					return;
++				}
++				const onOnce = ticker.mapOnce.get( event.data );
++				ticker.mapOnce.delete( event.data );
++				if( onOnce )
++					onOnce();
++			};
++		} catch( error ) {
++			err( 'zplJsWaitFrame: sin Worker, sin rAF se usa setTimeout: ' + error );
++		}
++		Module.zplTicker = ticker;
++	}
++	const ticker = Module.zplTicker;
++
++	const setTicking = ( bTicking ) => {
++		if( ticker.worker && ticker.bTicking !== bTicking )
++		{
++			ticker.worker.postMessage( { iInterval: bTicking ? TICK_MS : 0 } );
++			ticker.bTicking = bTicking;
++		}
++	};
++
 +	await new Promise( ( resolve ) => {
-+		if( document.hidden )
-+			setTimeout( resolve, 0 );
-+		else
-+			requestAnimationFrame( () => resolve() );
++		if( !ticker.worker )
++		{
++			if( document.hidden )
++				setTimeout( resolve, 0 );
++			else
++				requestAnimationFrame( () => resolve() );
++			return;
++		}
++
++		if( document.hidden || ticker.bStalled )
++		{
++			// Sin dibujo: tics del Worker. Un rAF queda pedido para saber cuándo se vuelve a dibujar.
++			setTicking( true );
++			ticker.listTick.push( resolve );
++			if( !document.hidden && !ticker.bRafPending )
++			{
++				ticker.bRafPending = true;
++				requestAnimationFrame( () => {
++					ticker.bRafPending = false;
++					ticker.bStalled = false;
++				} );
++			}
++			return;
++		}
++
++		setTicking( false );
++		let bDone = false;
++		const iId = ticker.iNextId++;
++		const finish = ( bByRaf ) => {
++			if( bDone )
++				return;
++			bDone = true;
++			ticker.mapOnce.delete( iId );
++			if( !bByRaf )
++				ticker.bStalled = true;
++			resolve();
++		};
++		ticker.mapOnce.set( iId, () => finish( false ) );
++		ticker.worker.postMessage( { iOnce: STALL_MS, iId } );
++		requestAnimationFrame( () => finish( true ) );
 +	} );
 +	stats.flResume = performance.now();
 +} );
@@ -471,10 +740,10 @@ index 00000000..12d259b0
 +}
 diff --git a/engine/platform/emscripten/zpl_web.h b/engine/platform/emscripten/zpl_web.h
 new file mode 100644
-index 00000000..d4a98da0
+index 00000000..18d3ea6e
 --- /dev/null
 +++ b/engine/platform/emscripten/zpl_web.h
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,23 @@
 +/*
 +zpl_web.h - ZPL Web: puente entre el motor y el shell JS (red y consola)
 +*/
@@ -492,9 +761,10 @@ index 00000000..d4a98da0
 +// Cede el control al navegador hasta el próximo refresco de pantalla (ASYNCIFY). Una vez por vuelta del bucle principal.
 +void zplWebWaitFrame( void );
 +
-+// Eventos para la página (Module.zplOnEvent) y menú propio de la web
++// Eventos para la página (Module.zplOnEvent). En partida, Escape abre el menú de la página (cl_gameui.c)
 +void zplWebEvent( const char *szName, const char *szText );
-+int zplWebIsMenuOverride( void );
++// messagemode: si la página escribe el chat, le avisa y devuelve 1 (el motor no abre su línea)
++int zplWebOpenChat( const char *szCommand );
 +
 +#endif // ZPL_WEB_H
 diff --git a/engine/platform/posix/lib_posix.c b/engine/platform/posix/lib_posix.c
@@ -556,7 +826,7 @@ index 3698d2e4..e2e7526f 100644
  	}
  
 diff --git a/engine/server/sv_client.c b/engine/server/sv_client.c
-index 3bf32ac9..6bfc74de 100644
+index 3bf32ac9..a6ae4fb5 100644
 --- a/engine/server/sv_client.c
 +++ b/engine/server/sv_client.c
 @@ -17,6 +17,7 @@ GNU General Public License for more details.
@@ -622,7 +892,27 @@ index 3bf32ac9..6bfc74de 100644
  }
  
  /*
-@@ -827,6 +842,13 @@ const char *SV_GetClientIDString( sv_client_t *cl )
+@@ -685,6 +700,19 @@ void SV_DropClient( sv_client_t *cl, qboolean crash )
+ 		if( !FBitSet( cl->flags, FCL_FAKECLIENT ) )
+ 		{
+ 			Netchan_TransmitBits( &cl->netchan, 0, NULL );
++
++			// ZPL Web: si había un mensaje confiable sin confirmar, el svc_disconnect de arriba no sale
++			// y el netchan se limpia enseguida: el cliente se enteraba recién por timeout (~60 s).
++			// Se repite fuera del canal confiable, dos veces, como SV_FinalMessage.
++			{
++				byte buf[8];
++				sizebuf_t msg;
++
++				MSG_Init( &msg, "DropMessage", buf, sizeof( buf ));
++				MSG_BeginServerCmd( &msg, svc_disconnect );
++				Netchan_TransmitBits( &cl->netchan, MSG_GetNumBitsWritten( &msg ), MSG_GetData( &msg ));
++				Netchan_TransmitBits( &cl->netchan, MSG_GetNumBitsWritten( &msg ), MSG_GetData( &msg ));
++			}
+ 		}
+ 	}
+ 
+@@ -827,6 +855,13 @@ const char *SV_GetClientIDString( sv_client_t *cl )
  	if( FBitSet( cl->flags, FCL_FAKECLIENT ))
  		return "ID_BOT";
  
@@ -636,7 +926,7 @@ index 3bf32ac9..6bfc74de 100644
  	if( NET_IsLocalAddress( cl->netchan.remote_address ))
  		return "ID_LOOPBACK";
  
-@@ -937,6 +959,7 @@ SV_CheckRateLimit
+@@ -937,6 +972,7 @@ SV_CheckRateLimit
  static qboolean SV_CheckRateLimit( netadr_t from MAYBE_UNUSED, sv_ratelimit_t kind MAYBE_UNUSED, qboolean take MAYBE_UNUSED )
  {
  #if !XASH_LOW_MEMORY // these targets don't host public servers, always allow
@@ -644,7 +934,7 @@ index 3bf32ac9..6bfc74de 100644
  	enum { CACHE_SIZE = 8192 };
  	// a table per kind, so flooding with one kind of request can't deplete the others
  	static struct { uint32_t last; float tokens; } cache[SV_RATELIMIT_COUNT][CACHE_SIZE];
-@@ -1672,7 +1695,8 @@ static qboolean SV_New_f( sv_client_t *cl )
+@@ -1672,7 +1708,8 @@ static qboolean SV_New_f( sv_client_t *cl )
  		svgame.dllFuncs.pfnClientDisconnect( cl->edict );
  
  	Q_strncpy( szName, cl->name, sizeof( szName ) );
@@ -654,7 +944,7 @@ index 3bf32ac9..6bfc74de 100644
  	Q_strncpy( szRejectReason, "Connection rejected by game\n", sizeof( szRejectReason ) );
  
  	// Allow the game dll to reject this client.
-@@ -3242,6 +3266,20 @@ void SV_ConnectionlessPacket( netadr_t from, sizebuf_t *msg )
+@@ -3242,6 +3279,20 @@ void SV_ConnectionlessPacket( netadr_t from, sizebuf_t *msg )
  	args = MSG_ReadStringLine( msg );
  	Cmd_TokenizeString( args );
  
@@ -675,7 +965,7 @@ index 3bf32ac9..6bfc74de 100644
  	pcmd = Cmd_Argv( 0 );
  
  	if( sv_log_outofband.value )
-@@ -3293,6 +3331,14 @@ void SV_ConnectionlessPacket( netadr_t from, sizebuf_t *msg )
+@@ -3293,6 +3344,14 @@ void SV_ConnectionlessPacket( netadr_t from, sizebuf_t *msg )
  	{
  		SV_ConnectClient( from );
  	}

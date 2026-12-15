@@ -15,8 +15,12 @@
 // Rutas:
 //
 //	GET  /auth/me                estado de la sesión y proveedores disponibles
-//	GET  /auth/discord/login     redirige a Discord
+//	GET  /auth/discord/login     redirige a Discord (?popup=1: login en una ventana emergente, ver abajo)
 //	GET  /auth/discord/callback  vuelve de Discord, crea la sesión y redirige a /
+//
+// Login en ventana emergente (para no cortar la partida): con ?popup=1 el callback no redirige.
+// Responde una página mínima que avisa el resultado a la página del juego por BroadcastChannel
+// ("zpl-auth", mismo origen) y se cierra sola.
 //	POST /auth/logout            borra la sesión
 //	POST /auth/dev               {"name": "..."} (solo con ZPL_AUTH_DEV=1)
 package main
@@ -31,6 +35,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"log"
 	"net/http"
 	"net/url"
@@ -43,6 +48,7 @@ import (
 const (
 	sessionCookie   = "zpl_session"
 	stateCookie     = "zpl_oauth_state"
+	popupCookie     = "zpl_oauth_popup"
 	sessionLifetime = 7 * 24 * time.Hour
 	discordApi      = "https://discord.com/api/v10"
 	discordAuthUrl  = "https://discord.com/oauth2/authorize"
@@ -241,6 +247,14 @@ func handleDiscordLogin(w http.ResponseWriter, r *http.Request) {
 		Name: stateCookie, Value: szState, Path: "/auth/discord", MaxAge: 600,
 		HttpOnly: true, Secure: g_bSecureCookies, SameSite: http.SameSiteLaxMode,
 	})
+	if r.URL.Query().Get("popup") == "1" {
+		http.SetCookie(w, &http.Cookie{
+			Name: popupCookie, Value: "1", Path: "/auth/discord", MaxAge: 600,
+			HttpOnly: true, Secure: g_bSecureCookies, SameSite: http.SameSiteLaxMode,
+		})
+	} else {
+		clearCookie(w, popupCookie, "/auth/discord")
+	}
 	query := url.Values{
 		"client_id":     {g_szDiscordId},
 		"redirect_uri":  {getDiscordRedirectUri()},
@@ -256,11 +270,54 @@ func getDiscordRedirectUri() string {
 	return g_szPublicUrl + "/auth/discord/callback"
 }
 
+// Resultado del login de Discord. En ventana emergente siempre responde la página que avisa y se cierra;
+// si no, redirige al inicio o muestra el error como antes.
+func finishDiscordLogin(w http.ResponseWriter, r *http.Request, bPopup bool, iStatus int, szMessage string) {
+	if bPopup {
+		writeLoginPopupResult(w, iStatus == http.StatusOK, szMessage)
+		return
+	}
+	switch iStatus {
+	case http.StatusOK:
+		http.Redirect(w, r, "/", http.StatusFound)
+	case http.StatusNoContent: // cancelado en Discord
+		http.Redirect(w, r, "/?login=cancelado", http.StatusFound)
+	default:
+		http.Error(w, szMessage, iStatus)
+	}
+}
+
+// Página mínima de la ventana emergente: avisa por BroadcastChannel y se cierra
+func writeLoginPopupResult(w http.ResponseWriter, bOk bool, szMessage string) {
+	bufResult, _ := json.Marshal(map[string]any{"type": "login", "ok": bOk, "message": szMessage}) // escapa < y >
+	szText := "Listo: ya podés volver al juego."
+	if !bOk {
+		szText = szMessage
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fmt.Fprintf(w, `<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Zombie Plague Levels</title></head>
+<body style="margin:0;display:grid;place-items:center;height:100vh;background:#0c0f0d;color:#dfe6e1;font:16px system-ui,sans-serif">
+<p>%s</p>
+<script>
+try { new BroadcastChannel("zpl-auth").postMessage(%s); } catch (error) {}
+setTimeout(function () { window.close(); }, %d);
+</script>
+</body></html>`, html.EscapeString(szText), bufResult, map[bool]int{true: 300, false: 2500}[bOk])
+}
+
 func handleDiscordCallback(w http.ResponseWriter, r *http.Request) {
+	bPopup := false
+	if popup, err := r.Cookie(popupCookie); err == nil && popup.Value == "1" {
+		bPopup = true
+		clearCookie(w, popupCookie, "/auth/discord")
+	}
+
 	cookie, err := r.Cookie(stateCookie)
 	szState := r.URL.Query().Get("state")
 	if err != nil || szState == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(szState)) != 1 {
-		http.Error(w, "login vencido o inválido: volvé a intentar", http.StatusBadRequest)
+		finishDiscordLogin(w, r, bPopup, http.StatusBadRequest, "Login vencido o inválido: volvé a intentar.")
 		return
 	}
 	clearCookie(w, stateCookie, "/auth/discord")
@@ -268,25 +325,25 @@ func handleDiscordCallback(w http.ResponseWriter, r *http.Request) {
 	szCode := r.URL.Query().Get("code")
 	if szCode == "" {
 		// El usuario canceló en Discord
-		http.Redirect(w, r, "/?login=cancelado", http.StatusFound)
+		finishDiscordLogin(w, r, bPopup, http.StatusNoContent, "Login cancelado.")
 		return
 	}
 
 	szAccessToken, err := exchangeDiscordCode(szCode)
 	if err != nil {
 		log.Printf("auth: discord token: %v", err)
-		http.Error(w, "Discord no respondió, probá de nuevo", http.StatusBadGateway)
+		finishDiscordLogin(w, r, bPopup, http.StatusBadGateway, "Discord no respondió, probá de nuevo.")
 		return
 	}
 	szUserId, szName, err := getDiscordUser(szAccessToken)
 	if err != nil {
 		log.Printf("auth: discord usuario: %v", err)
-		http.Error(w, "Discord no respondió, probá de nuevo", http.StatusBadGateway)
+		finishDiscordLogin(w, r, bPopup, http.StatusBadGateway, "Discord no respondió, probá de nuevo.")
 		return
 	}
 
 	setSessionCookie(w, "DISCORD_"+szUserId, szName)
-	http.Redirect(w, r, "/", http.StatusFound)
+	finishDiscordLogin(w, r, bPopup, http.StatusOK, "")
 }
 
 func exchangeDiscordCode(szCode string) (string, error) {

@@ -51,7 +51,8 @@ declare global {
   }
 }
 
-// "active" (entró a la partida), "disconnected", "error" (mensaje del servidor), "menu" (Escape en partida)
+// "active" (entró a la partida), "disconnected", "changelevel" (cambio de mapa, se reconecta solo),
+// "error" (mensaje del servidor), "menu" (Escape en partida)
 export type EngineEventHandler = (szName: string, szText: string) => void;
 
 export interface GameFile {

@@ -39,6 +39,7 @@
       <button id="play" type="submit">Jugar</button>
     </form>
     <p id="status" class="status" aria-live="polite"></p>
+    <p id="gpu-warning" class="status error" hidden></p>
     <progress id="progress" max="1" value="0" hidden></progress>
     <div class="home-links">
       <button id="home-options" class="link" type="button">Opciones del juego</button>
@@ -56,6 +57,20 @@
         <button id="menu-options" type="button">Opciones</button>
         <button id="menu-fullscreen" type="button">Pantalla completa</button>
       </div>
+      <!-- Solo para invitados: sugerir iniciar sesión -->
+      <section id="menu-guest" class="guest-box" hidden>
+        <div class="guest-head">
+          <span class="guest-icon" aria-hidden="true">?</span>
+          <div>
+            <p class="guest-title">Jugás como invitado</p>
+            <p id="menu-guest-text" class="guest-text">Iniciá sesión con Discord para jugar con tu cuenta y guardar tu progreso.</p>
+          </div>
+        </div>
+        <div class="guest-actions">
+          <button id="menu-discord-login" class="primary" type="button" hidden>Iniciar sesión con Discord</button>
+          <button id="menu-dev-login" type="button" hidden>Entrar (prueba local)</button>
+        </div>
+      </section>
       <button id="menu-leave" class="danger" type="button">Salir al inicio</button>
     </div>
   </div>

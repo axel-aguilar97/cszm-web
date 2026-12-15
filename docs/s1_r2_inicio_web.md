@@ -19,9 +19,10 @@ Cambio del 14/12/2026: la página pasa a ser la entrada al juego. El menú princ
 | Evento | Dónde | Uso |
 |---|---|---|
 | `active` | `CL_CheckClientState` (entra a la partida) | ocultar el inicio |
-| `disconnected` | `CL_Disconnect` | volver al inicio |
+| `disconnected` | `CL_Disconnect` (salvo cambio de mapa) | volver al inicio |
 | `error` + texto | `CL_ErrorMsg` (motivo del servidor) | mostrar el motivo |
 | `menu` | `UI_SetActiveMenu(true)` en partida | abrir el menú de la página |
+| `changelevel` | `CL_Disconnect` llamado desde `CL_Reconnect_f` (cambio de mapa) | tapar el motor con "Cambiando de mapa…" hasta el próximo `active` (máx. 90 s) |
 
 `zplWebSetMenuOverride(0)` devuelve el comportamiento original (mainui con Escape). `zplWebIsInGame()` dice si el jugador está jugando sin consola, chat ni menús del motor: la página lo usa para decidir si perder el puntero fue un Escape.
 

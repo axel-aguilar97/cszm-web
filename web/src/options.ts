@@ -1,7 +1,7 @@
 // Ventana de opciones del juego (HTML). Los valores viven en settings.ts; acá solo se dibujan y se editan.
 
 import {
-  KEY_ACTIONS, MIC_SETTING_ID, SECTIONS, SETTINGS, bindCommand, getDefaultBinds, getDefaultValues, keyLabel,
+  BIND_SLOTS, KEY_ACTIONS, MIC_SETTING_ID, SECTIONS, SETTINGS, bindCommand, getDefaultBinds, getDefaultValues, keyLabel,
   keyNameFromKeyboard, keyNameFromMouse, keyNameFromWheel, loadBinds, loadValues, saveBinds, saveValues,
   settingToCommands, type KeyBinds, type SectionId, type SettingDef, type SettingsValues,
 } from './settings';
@@ -33,6 +33,7 @@ export function createOptionsPanel(callbacks: OptionsCallbacks): OptionsPanel {
   let g_binds: KeyBinds = loadBinds();
   let g_szSection: SectionId = 'mouse';
   let g_szCapturing: string | null = null; // comando que espera tecla
+  let g_iCaptureSlot = 0; // 0 principal, 1 secundaria
 
   const listNavButtons = SECTIONS.map((section) => {
     const elButton = document.createElement('button');
@@ -110,18 +111,29 @@ export function createOptionsPanel(callbacks: OptionsCallbacks): OptionsPanel {
       elRow.className = 'option-row';
       const elLabel = document.createElement('span');
       elLabel.textContent = action.label;
-      const elButton = document.createElement('button');
-      elButton.type = 'button';
-      elButton.className = 'key-button';
-      const bCapturing = g_szCapturing === action.command;
-      elButton.classList.toggle('capturing', bCapturing);
-      elButton.textContent = bCapturing ? 'Apretá una tecla… (Esc cancela)' : keyLabel(g_binds[action.command]);
-      elButton.addEventListener('click', (event) => {
-        event.stopPropagation();
-        g_szCapturing = action.command;
-        render();
-      });
-      elRow.append(elLabel, elButton);
+      const elKeys = document.createElement('div');
+      elKeys.className = 'key-buttons';
+      for (let iSlot = 0; iSlot < BIND_SLOTS; iSlot++) {
+        const elButton = document.createElement('button');
+        elButton.type = 'button';
+        elButton.className = 'key-button';
+        const szKey = g_binds[action.command][iSlot];
+        const bCapturing = g_szCapturing === action.command && g_iCaptureSlot === iSlot;
+        elButton.classList.toggle('capturing', bCapturing);
+        elButton.classList.toggle('empty', !szKey);
+        elButton.textContent = bCapturing ? 'Apretá una tecla…' : szKey ? keyLabel(szKey) : '—';
+        elButton.title = bCapturing
+          ? 'Esc cancela · Supr deja sin tecla'
+          : iSlot === 0 ? 'Tecla principal' : 'Tecla secundaria';
+        elButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          g_szCapturing = action.command;
+          g_iCaptureSlot = iSlot;
+          render();
+        });
+        elKeys.appendChild(elButton);
+      }
+      elRow.append(elLabel, elKeys);
       return elRow;
     });
   }
@@ -144,26 +156,30 @@ export function createOptionsPanel(callbacks: OptionsCallbacks): OptionsPanel {
     render();
   }
 
+  // szKey: tecla nueva; '' deja el lugar sin tecla; null cancela
   function assignKey(szKey: string | null): void {
     const szCommand = g_szCapturing;
+    const iSlot = g_iCaptureSlot;
     g_szCapturing = null;
-    if (!szCommand || !szKey) {
+    if (!szCommand || szKey === null) {
       render();
       return;
     }
     const listCommands: string[] = [];
-    const szOldKey = g_binds[szCommand];
+    const listKeys = g_binds[szCommand];
+    const szOldKey = listKeys[iSlot];
     if (szOldKey && szOldKey !== szKey) {
       listCommands.push(`unbind "${szOldKey}"`);
     }
-    // Una tecla, una acción: la acción que la tenía queda sin tecla
-    for (const action of KEY_ACTIONS) {
-      if (action.command !== szCommand && g_binds[action.command] === szKey) {
-        g_binds[action.command] = '';
+    if (szKey) {
+      // Una tecla, una acción: donde estaba asignada (otra acción u otro lugar de esta) queda libre
+      for (const action of KEY_ACTIONS) {
+        g_binds[action.command] = g_binds[action.command].map((szOther, iOther) =>
+          szOther === szKey && !(action.command === szCommand && iOther === iSlot) ? '' : szOther);
       }
+      listCommands.push(bindCommand(szKey, szCommand));
     }
-    g_binds[szCommand] = szKey;
-    listCommands.push(bindCommand(szKey, szCommand));
+    g_binds[szCommand][iSlot] = szKey;
     saveBinds(g_binds);
     callbacks.onCommands(listCommands);
     render();
@@ -185,10 +201,10 @@ export function createOptionsPanel(callbacks: OptionsCallbacks): OptionsPanel {
 
   elReset.addEventListener('click', () => {
     if (g_szSection === 'teclas') {
-      const listCommands = KEY_ACTIONS.filter((action) => g_binds[action.command]).map((action) => `unbind "${g_binds[action.command]}"`);
+      const listCommands = KEY_ACTIONS.flatMap((action) => g_binds[action.command].filter(Boolean).map((szKey) => `unbind "${szKey}"`));
       g_binds = getDefaultBinds();
       saveBinds(g_binds);
-      listCommands.push(...KEY_ACTIONS.map((action) => bindCommand(g_binds[action.command], action.command)));
+      listCommands.push(...KEY_ACTIONS.flatMap((action) => g_binds[action.command].filter(Boolean).map((szKey) => bindCommand(szKey, action.command))));
       callbacks.onCommands(listCommands);
     } else {
       const defaults = getDefaultValues();
@@ -227,7 +243,7 @@ export function createOptionsPanel(callbacks: OptionsCallbacks): OptionsPanel {
         return false;
       }
       if (event.type === 'keydown') {
-        assignKey(event.code === 'Escape' ? null : keyNameFromKeyboard(event));
+        assignKey(event.code === 'Escape' ? null : event.code === 'Delete' ? '' : keyNameFromKeyboard(event));
       }
       return true;
     },

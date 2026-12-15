@@ -4,10 +4,25 @@ import {
   BASE_DIR, createEngine, executeCommand, getVoiceStats, isInGame, setMicAllowed, startEngine,
   type GameFile, type XashModule,
 } from './engine';
-import { openGameChannel, type GameChannel } from './net';
-import { devLogin, getAuthState, logout, startDiscordLogin, type AuthState } from './auth';
+import { openGameChannel, type GameChannel, type ZplNet } from './net';
+import {
+  devLogin, getAuthState, logout, onLoginResult, openDiscordLoginPopup, startDiscordLogin,
+  type AuthState, type LoginResult,
+} from './auth';
 import { createOptionsPanel, loadAllSettings } from './options';
-import { MIC_SETTING_ID, SETTINGS, allCommands, settingToCommands } from './settings';
+import { MIC_SETTING_ID, SETTINGS, allCommands, isBoundTo, keyNameFromKeyboard, loadBinds, settingToCommands } from './settings';
+import { checkGpu, getGpuWarning, preferHighPerformanceGpu } from './gpu';
+import { UI_VERSION, dispatchUiEvent, onUi } from './ui/bridge';
+import { createGameModal, type ModalSpec } from './ui/modal';
+import { initGameMenus } from './ui/menus';
+import { initHud } from './ui/hud';
+import { initMotd, motdTestText } from './ui/motd';
+import { initServerUi } from './ui/server';
+import { initChat } from './ui/chat';
+import { initCenterPrint, initProgressBar } from './ui/center';
+import { initScoreboard } from './ui/scoreboard';
+import { initSpectatorPanel } from './ui/spectator';
+import { initTopBar } from './ui/topbar';
 
 // El motor necesita una IP:puerto de destino; cualquiera sirve porque el DataChannel lleva todo al proxy.
 const GAME_SERVER_ADDRESS = '10.27.0.1:27015';
@@ -29,10 +44,17 @@ const NICK_KEY = 'zpl-nick';
 const MUTE_KEY = 'zpl-muted';
 const EXIT_MESSAGE_KEY = 'zpl-exit-message';
 const MAX_LOG_LINES = 400;
+// Tiempo máximo para volver a entrar después de un cambio de mapa (descarga de recursos incluida)
+const CHANGELEVEL_TIMEOUT_MS = 90000;
+// Respaldo si llega un mensaje de kick o ban pero no la desconexión
+const SERVER_ERROR_EXIT_MS = 3000;
+// Al entrar con la cuenta en partida: cuánto sigue abierto el canal del invitado (el último paquete del motor)
+const ACCOUNT_SWITCH_CLOSE_MS = 1000;
 
 // ?dev: herramientas de depuración (consola del motor, log con F1, objeto zpl en DevTools).
 // ?dev=2 además prende el log de desarrollo del motor (imprime errores GL en cada frame: más lento).
-const g_szDevParam = new URLSearchParams(location.search).get('dev');
+// Solo en el servidor de desarrollo (npm run dev): en el sitio publicado ?dev no abre la consola a nadie.
+const g_szDevParam = import.meta.env.DEV ? new URLSearchParams(location.search).get('dev') : null;
 const g_bDebug = g_szDevParam !== null;
 
 const g_elCanvas = document.querySelector<HTMLCanvasElement>('#canvas')!;
@@ -51,10 +73,17 @@ const g_elGameMenu = document.querySelector<HTMLDivElement>('#game-menu')!;
 const g_elBtnFullscreen = document.querySelector<HTMLButtonElement>('#btn-fullscreen')!;
 const g_elBtnMute = document.querySelector<HTMLButtonElement>('#btn-mute')!;
 const g_elBtnMenu = document.querySelector<HTMLButtonElement>('#btn-menu')!;
+const g_elGpuWarning = document.querySelector<HTMLParagraphElement>('#gpu-warning')!;
+const g_elMenuGuest = document.querySelector<HTMLElement>('#menu-guest')!;
+const g_elMenuGuestText = document.querySelector<HTMLParagraphElement>('#menu-guest-text')!;
+const g_elMenuDiscordLogin = document.querySelector<HTMLButtonElement>('#menu-discord-login')!;
+const g_elMenuDevLogin = document.querySelector<HTMLButtonElement>('#menu-dev-login')!;
 
 type PageState = 'home' | 'loading' | 'playing';
 
 let g_szState: PageState = 'home';
+// A dónde va el teclado en el motor: game, message (chat), console o menu (zpl_web: evento "keydest")
+let g_szKeyDest = 'game';
 let g_listLogLines: string[] = [];
 let g_engine: XashModule | null = null;
 let g_channel: GameChannel | null = null;
@@ -64,6 +93,15 @@ let g_bLeaving = false;
 let g_bUserLeft = false; // salió con "Salir al inicio": sin mensaje
 let g_szLastServerMessage = '';
 let g_auth: AuthState | null = null;
+let g_iChangeLevelTimer = 0;
+let g_bAccountReconnecting = false; // inició sesión en partida: reconectando con la cuenta
+
+// El motor habla siempre con este objeto y este con el canal actual: al iniciar sesión en partida se abre
+// un canal nuevo (el proxy toma la cuenta de la cookie al crearlo) y se cambia sin reiniciar el motor.
+const g_net: ZplNet = {
+  send: (iSocket, bufData, iAddr, iPort) => g_channel ? g_channel.net.send(iSocket, bufData, iAddr, iPort) : -1,
+  recv: (iSocket) => g_channel ? g_channel.net.recv(iSocket) : null,
+};
 
 // --- Log del motor (F1 con ?dev; los errores van siempre a la consola del navegador)
 
@@ -211,6 +249,8 @@ const SERVER_MESSAGES: Array<[RegExp, string]> = [
   [/Kicked and banned/i, 'Te echaron y te banearon.'],
   [/Kicked with message:?\s*(.*)/i, 'Te echaron: $1'],
   [/^Kicked$/i, 'Te echaron del servidor.'],
+  [/You were kicked from the game with message:?\s*"?([^"]*)"?/i, 'Te echaron: $1'],
+  [/You were kicked from the game/i, 'Te echaron del servidor.'],
   [/Server is full/i, 'El servidor está lleno.'],
 ];
 
@@ -228,7 +268,12 @@ function cleanServerMessage(szText: string): string {
 
 function onEngineEvent(szName: string, szText: string): void {
   switch (szName) {
+    case 'changelevel':
+      showChangeLevel();
+      break;
     case 'active':
+      window.clearTimeout(g_iChangeLevelTimer);
+      g_bAccountReconnecting = false;
       if (g_szState !== 'playing') {
         g_szState = 'playing';
         document.body.classList.add('playing');
@@ -238,6 +283,11 @@ function onEngineEvent(szName: string, szText: string): void {
       break;
     case 'error':
       g_szLastServerMessage = cleanServerMessage(szText);
+      // En partida, un mensaje del servidor es un kick o un ban. Si el aviso de desconexión se pierde,
+      // el motor se entera recién por timeout (~60 s): se vuelve al inicio igual a los pocos segundos.
+      if (g_szState !== 'home') {
+        window.setTimeout(() => leaveToHome(g_szLastServerMessage), SERVER_ERROR_EXIT_MS);
+      }
       break;
     case 'disconnected':
       if (g_szState !== 'home') {
@@ -247,11 +297,61 @@ function onEngineEvent(szName: string, szText: string): void {
     case 'menu':
       openGameMenu();
       break;
+    case 'keydest':
+      g_szKeyDest = szText;
+      break;
+    case 'chat':
+      if (g_szState === 'playing' && !isMenuOpen()) {
+        g_chat.open(szText);
+        if (document.pointerLockElement) {
+          document.exitPointerLock();
+        }
+      }
+      break;
+    case 'ui':
+      if (!dispatchUiEvent(szText)) {
+        appendLog(`[ui] evento ilegible: ${szText.slice(0, 120)}`, true);
+      }
+      break;
   }
+}
+
+// Cambio de mapa: el motor se reconecta solo. La pantalla de inicio tapa el motor hasta el próximo "active";
+// si no vuelve a entrar a tiempo, se vuelve al inicio.
+function showChangeLevel(): void {
+  showReconnecting('Cambiando de mapa…', 'No se pudo volver a entrar después del cambio de mapa.');
+}
+
+// Tapa el motor mientras se reconecta (cambio de mapa o entrada con la cuenta) hasta el próximo "active"
+function showReconnecting(szText: string, szTimeoutMessage: string): void {
+  g_serverUi.clear();
+  g_chat.clear();
+  if (g_szState !== 'playing') {
+    return;
+  }
+  g_szState = 'loading';
+  document.body.classList.remove('playing');
+  if (g_options.isOpen()) {
+    g_options.close();
+  }
+  g_elGameMenu.hidden = true;
+  g_modal.close();
+  updateMenuClass();
+  if (document.pointerLockElement) {
+    document.exitPointerLock();
+  }
+  g_elPlayForm.hidden = true;
+  g_elProgress.hidden = true;
+  g_elHome.hidden = false;
+  setStatus(szText);
+  window.clearTimeout(g_iChangeLevelTimer);
+  g_iChangeLevelTimer = window.setTimeout(() => leaveToHome(szTimeoutMessage), CHANGELEVEL_TIMEOUT_MS);
 }
 
 // Volver al inicio: se recarga la página (el motor no se puede reiniciar en caliente). Los recursos quedan en caché.
 function leaveToHome(szMessage: string): void {
+  g_serverUi.clear();
+  g_chat.clear();
   if (g_bLeaving) {
     return;
   }
@@ -281,7 +381,7 @@ async function startGame(): Promise<void> {
     listFiles.push({ path: `${BASE_DIR}/cstrike/${STARTUP_CFG}`, data: new TextEncoder().encode(buildStartupConfig(szNick)) });
 
     setStatus('Iniciando el juego…');
-    g_engine = await createEngine(g_elCanvas, listFiles, appendLog, g_channel.net, onEngineEvent);
+    g_engine = await createEngine(g_elCanvas, listFiles, appendLog, g_net, onEngineEvent);
     const engine = g_engine;
     if (g_bDebug) {
       // depuración desde DevTools: zpl.cmd('status'), zpl.stats(), zpl.frameStats(), zpl.voiceStats()
@@ -291,6 +391,8 @@ async function startGame(): Promise<void> {
         stats: () => g_channel?.stats(),
         frameStats: (iSeconds = 10) => measureFrames(engine, iSeconds),
         voiceStats: () => getVoiceStats(engine),
+        modalTest: openTestModal,
+        motdTest: (szText: string) => dispatchUiEvent(motdTestText(szText)),
       };
     }
 
@@ -328,6 +430,84 @@ const g_options = createOptionsPanel({
   },
 });
 
+// --- Capa de UI del juego (ventanas de equipo, compra, MOTD...: ver ui/)
+
+const g_modal = createGameModal({
+  onOpen: () => {
+    if (document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+  },
+  onClose: (bResume) => {
+    if (!bResume || g_szState !== 'playing' || isMenuOpen()) {
+      return;
+    }
+    g_elCanvas.focus();
+    // Elegir con tecla o clic es un gesto del usuario: se puede volver a capturar el puntero en el acto
+    g_elCanvas.requestPointerLock?.()?.catch(() => { /* sin puntero: el clic en el juego lo vuelve a pedir */ });
+  },
+});
+
+const g_menus = initGameMenus(g_modal, (szCommand) => sendCommands([szCommand]));
+initMotd(g_modal);
+const g_serverUi = initServerUi(g_modal, (szCommand) => sendCommands([szCommand]), (szText) => appendLog(szText, true));
+initTopBar();
+initScoreboard();
+initSpectatorPanel();
+initHud();
+initCenterPrint();
+initProgressBar();
+// El chat abierto suelta el puntero (cámara quieta, se puede ir al historial y bajar con la rueda) como los
+// menús del juego; al cerrarlo (Enter, Escape o clic afuera: gestos del usuario) se vuelve a capturar
+const g_chat = initChat((szCommand) => sendCommands([szCommand]), () => {
+  if (g_szState !== 'playing' || isMenuOpen() || g_modal.isOpen()) {
+    return;
+  }
+  g_elCanvas.focus();
+  g_elCanvas.requestPointerLock?.()?.catch(() => { /* sin puntero: el clic en el juego lo vuelve a pedir */ });
+});
+
+onUi('ready', (data) => {
+  appendLog(`[ui] capa de UI del cliente, versión ${String(data.version)}`, false);
+  if (data.version !== UI_VERSION) {
+    appendLog(`[ui] la página espera la versión ${UI_VERSION}: recompilar el cliente o actualizar la página`, true);
+  }
+});
+
+// Solo con ?dev: zpl.modalTest() muestra un modal de ejemplo (prueba de teclas, puntero y estilos)
+function openTestModal(): void {
+  const echo = (szText: string) => () => sendCommands([`echo "[ZPL Web] modal: ${szText}"`]);
+  const spec: ModalSpec = {
+    id: 'test',
+    title: 'Elegí tu equipo',
+    options: [
+      { key: '1', label: 'Terroristas', detail: '3 jugadores · 2 rondas', tone: 't', onSelect: echo('terroristas') },
+      { key: '2', label: 'Antiterroristas', detail: '4 jugadores · 1 ronda', tone: 'ct', onSelect: echo('antiterroristas') },
+    ],
+    columns: 2,
+    actions: [
+      { key: '3', label: 'Lista de prueba', onSelect: () => g_modal.open({
+        id: 'test',
+        title: 'Pistolas',
+        badge: '$3.300',
+        badgeTone: 'money',
+        layout: 'list',
+        options: [
+          { key: '1', label: 'USP', detail: '$500', onSelect: echo('usp') },
+          { key: '2', label: 'Glock', detail: '$400', onSelect: echo('glock') },
+          { key: '3', label: 'Desert Eagle', detail: '$650', onSelect: echo('deagle') },
+          { key: '4', label: 'Dual Elites', detail: '$800', disabled: true, onSelect: echo('elites') },
+        ],
+        actions: [{ key: '0', label: 'Volver', onSelect: openTestModal }],
+      }) },
+      { key: '5', label: 'Automático', onSelect: echo('automatico') },
+      { key: '6', label: 'Espectador', onSelect: echo('espectador') },
+      { key: '0', label: 'Cancelar', onSelect: echo('cancelar') },
+    ],
+  };
+  g_modal.open(spec);
+}
+
 function isMenuOpen(): boolean {
   return !g_elGameMenu.hidden || g_options.isOpen();
 }
@@ -340,6 +520,7 @@ function openGameMenu(): void {
   if (g_szState !== 'playing') {
     return;
   }
+  updateGuestBox();
   g_elGameMenu.hidden = false;
   updateMenuClass();
   if (document.pointerLockElement) {
@@ -368,9 +549,24 @@ function openOptions(): void {
   updateMenuClass();
 }
 
+// Con una ventana de la página abierta (menús del juego, menú de ESC, Opciones) el puntero queda libre y la
+// cámara quieta. El motor cree que sigue en juego y SDL (Emscripten) deja pedido el pointer lock para el próximo
+// clic o tecla en cualquier parte de la página: esos pedidos se ignoran hasta que se cierre la ventana. Al cerrarla
+// la página vuelve a pedir el puntero ella misma (resumeGame, onClose del modal).
+function isPageUiOpen(): boolean {
+  return g_szState === 'playing' && (isMenuOpen() || g_modal.isOpen() || g_chat.isOpen());
+}
+
+g_elCanvas.requestPointerLock = function (this: HTMLCanvasElement, options?: PointerLockOptions) {
+  if (isPageUiOpen()) {
+    return Promise.resolve();
+  }
+  return HTMLCanvasElement.prototype.requestPointerLock.call(this, options);
+} as typeof g_elCanvas.requestPointerLock;
+
 // Perder el puntero en partida sin un menú del juego (compra, equipo, chat) = el jugador apretó Escape
 document.addEventListener('pointerlockchange', () => {
-  if (document.pointerLockElement || g_szState !== 'playing' || isMenuOpen() || !g_engine) {
+  if (document.pointerLockElement || g_szState !== 'playing' || isMenuOpen() || g_modal.isOpen() || g_chat.isOpen() || !g_engine) {
     return;
   }
   if (isInGame(g_engine)) {
@@ -392,6 +588,14 @@ function getKeyboardLock(): KeyboardLock | undefined {
 async function toggleFullscreen(): Promise<void> {
   if (document.fullscreenElement) {
     await document.exitFullscreen();
+    return;
+  }
+  await enterFullscreen();
+}
+
+// Tiene que llamarse dentro de un gesto del usuario (clic o tecla). Si el navegador la rechaza, se juega en ventana.
+async function enterFullscreen(): Promise<void> {
+  if (document.fullscreenElement) {
     return;
   }
   try {
@@ -461,6 +665,32 @@ function onKey(event: KeyboardEvent): void {
     event.stopImmediatePropagation();
     return;
   }
+  // Escribiendo en el chat: las teclas son del campo (Enter manda, Escape cierra); nada llega al juego
+  if (g_chat.isOpen() && event.type === 'keydown') {
+    event.stopImmediatePropagation();
+    if (event.code === 'Escape') {
+      event.preventDefault();
+      g_chat.close();
+    }
+    return;
+  }
+  // Soltar una tecla siempre llega al motor durante la partida: si se mantenía W (u otra) al abrirse una ventana
+  // o el menú, el motor tiene que enterarse de que se soltó; si no, el jugador sigue caminando solo
+  if (event.type === 'keyup' && g_szState === 'playing') {
+    return;
+  }
+  // Ventana del juego abierta (y no el menú de la página encima): sus teclas 0–9 y Escape, nada llega al juego
+  if (g_szState === 'playing' && !isMenuOpen() && g_modal.handleKey(event)) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return;
+  }
+  // Tecla de compra: el menú se abre ya en la página; la tecla sigue hasta el motor (el servidor recibe "buy").
+  // No mientras se escribe en el chat o la consola del motor: ahí la B es una letra
+  if (event.type === 'keydown' && !event.repeat && g_szState === 'playing' && !isMenuOpen() && g_szKeyDest === 'game' && !g_chat.isOpen()
+    && isBoundTo(loadBinds(), 'buy', keyNameFromKeyboard(event))) {
+    g_menus.openBuyNow();
+  }
   // Mantener Escape sale de la pantalla completa estricta: las repeticiones no deben abrir y cerrar el menú
   if (event.code === 'Escape' && event.repeat) {
     event.preventDefault();
@@ -528,6 +758,8 @@ document.querySelector('#menu-leave')!.addEventListener('click', () => {
 g_elPlayForm.addEventListener('submit', (event) => {
   event.preventDefault();
   if (g_szState === 'home') {
+    // Al entrar al servidor se juega en pantalla completa (el clic en "Jugar" es el gesto que la permite)
+    void enterFullscreen();
     void startGame();
   }
 });
@@ -550,15 +782,107 @@ async function refreshAccount(): Promise<void> {
   if (!g_elNick.value && g_auth.logged) {
     g_elNick.value = sanitizeNick(g_auth.name);
   }
+  updateGuestBox();
 }
 
-g_elDiscordLogin.addEventListener('click', startDiscordLogin);
-g_elDevLogin.addEventListener('click', () => {
-  const szName = prompt('Nombre de prueba (a-z, 0-9, _):')?.trim().toLowerCase();
-  if (szName) {
-    devLogin(szName).then(refreshAccount).catch((error: unknown) => setStatus(`Error: ${error instanceof Error ? error.message : String(error)}`, true));
+// Bloque "Jugás como invitado" del menú en partida (solo si hay algún login disponible)
+function updateGuestBox(szError = ''): void {
+  const bGuest = g_auth !== null && !g_auth.logged && (g_auth.providers.discord || g_auth.providers.dev);
+  g_elMenuGuest.hidden = !bGuest;
+  if (!bGuest || !g_auth) {
+    return;
   }
-});
+  g_elMenuDiscordLogin.hidden = !g_auth.providers.discord;
+  g_elMenuDevLogin.hidden = !g_auth.providers.dev;
+  g_elMenuGuestText.classList.toggle('error', Boolean(szError));
+  g_elMenuGuestText.textContent = szError || (g_auth.providers.discord
+    ? 'Iniciá sesión con Discord para jugar con tu cuenta y guardar tu progreso. No vas a perder la partida.'
+    : 'Entrá con una cuenta de prueba para jugar con tu cuenta.');
+}
+
+function getErrorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// Discord en una ventana emergente: la partida sigue. Si el navegador la bloquea: en el inicio se va a Discord
+// en la misma pestaña; en partida se avisa (irse cortaría la partida).
+function loginWithDiscord(): void {
+  if (openDiscordLoginPopup()) {
+    if (g_szState === 'playing') {
+      updateGuestBox();
+      g_elMenuGuestText.textContent = 'Completá el inicio de sesión en la ventana de Discord.';
+    }
+    return;
+  }
+  if (g_szState === 'home') {
+    startDiscordLogin();
+  } else {
+    updateGuestBox('El navegador bloqueó la ventana de Discord: permití ventanas emergentes para este sitio y volvé a intentar.');
+  }
+}
+
+async function loginWithDev(): Promise<void> {
+  const szName = prompt('Nombre de prueba (a-z, 0-9, _):')?.trim().toLowerCase();
+  if (!szName) {
+    return;
+  }
+  try {
+    await devLogin(szName);
+    await onLoggedIn();
+  } catch (error) {
+    if (g_szState === 'playing') {
+      updateGuestBox(`Error: ${getErrorText(error)}`);
+    } else {
+      setStatus(`Error: ${getErrorText(error)}`, true);
+    }
+  }
+}
+
+async function onLoginDone(result: LoginResult): Promise<void> {
+  if (!result.ok) {
+    if (g_szState === 'playing') {
+      updateGuestBox(result.message || 'No se pudo iniciar sesión.');
+    } else if (g_szState === 'home') {
+      setStatus(result.message || 'No se pudo iniciar sesión.', true);
+    }
+    return;
+  }
+  await onLoggedIn();
+}
+
+// Sesión nueva: en partida se vuelve a entrar con la cuenta (el authid pasa de GUEST_<n> a DISCORD_<id>)
+async function onLoggedIn(): Promise<void> {
+  await refreshAccount();
+  if (g_auth?.logged && g_szState === 'playing') {
+    await reconnectWithAccount();
+  }
+}
+
+// Canal nuevo con la cookie de la sesión, cambio en caliente y "reconnect" del motor. El canal viejo se cierra
+// después: el proxy libera el lugar del invitado en el servidor.
+async function reconnectWithAccount(): Promise<void> {
+  const engine = g_engine;
+  const channelOld = g_channel;
+  if (!engine || !channelOld || g_bAccountReconnecting) {
+    return;
+  }
+  g_bAccountReconnecting = true;
+  showReconnecting(`Entrando con tu cuenta${g_auth?.name ? ` (${g_auth.name})` : ''}…`, 'No se pudo volver a entrar con tu cuenta.');
+  try {
+    const channelNew = await openGameChannel('/rtc', (szLine) => appendLog(szLine, false));
+    g_channel = channelNew;
+    executeCommand(engine, 'reconnect');
+    window.setTimeout(() => channelOld.close(), ACCOUNT_SWITCH_CLOSE_MS);
+  } catch (error) {
+    leaveToHome(`No se pudo entrar con tu cuenta: ${getErrorText(error)}`);
+  }
+}
+
+onLoginResult((result) => void onLoginDone(result));
+g_elDiscordLogin.addEventListener('click', loginWithDiscord);
+g_elDevLogin.addEventListener('click', () => void loginWithDev());
+g_elMenuDiscordLogin.addEventListener('click', loginWithDiscord);
+g_elMenuDevLogin.addEventListener('click', () => void loginWithDev());
 g_elLogout.addEventListener('click', () => void logout().then(refreshAccount));
 
 // --- Inicio
@@ -575,3 +899,16 @@ if (new URLSearchParams(location.search).get('login') === 'cancelado') {
 }
 applyMute();
 void refreshAccount();
+
+// Aceleración de hardware: avisar si se dibuja por software; sin WebGL 2 no se puede jugar
+preferHighPerformanceGpu(g_elCanvas);
+const g_gpuStatus = checkGpu();
+const g_szGpuWarning = getGpuWarning(g_gpuStatus);
+if (g_szGpuWarning) {
+  g_elGpuWarning.textContent = g_szGpuWarning;
+  g_elGpuWarning.hidden = false;
+  appendLog(`[web] GPU: ${g_gpuStatus.kind === 'no-webgl2' ? 'sin WebGL 2' : g_gpuStatus.szRenderer}`, true);
+}
+if (g_gpuStatus.kind === 'no-webgl2') {
+  g_elPlay.disabled = true;
+}

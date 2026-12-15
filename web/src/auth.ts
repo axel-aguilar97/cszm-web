@@ -25,6 +25,42 @@ export function startDiscordLogin(): void {
   location.assign('/auth/discord/login');
 }
 
+// Login en una ventana emergente: la página (y la partida) siguen vivas. Devuelve false si el navegador
+// la bloqueó. El resultado llega por onLoginResult (BroadcastChannel desde /auth/discord/callback).
+export function openDiscordLoginPopup(): boolean {
+  const iWidth = 520;
+  const iHeight = 760;
+  const iLeft = Math.max(0, Math.round(window.screenX + (window.outerWidth - iWidth) / 2));
+  const iTop = Math.max(0, Math.round(window.screenY + (window.outerHeight - iHeight) / 2));
+  const popup = window.open(
+    '/auth/discord/login?popup=1',
+    'zpl-login',
+    `popup,width=${iWidth},height=${iHeight},left=${iLeft},top=${iTop}`,
+  );
+  if (!popup) {
+    return false;
+  }
+  popup.focus();
+  return true;
+}
+
+export interface LoginResult {
+  ok: boolean;
+  message: string;
+}
+
+export function onLoginResult(onResult: (result: LoginResult) => void): void {
+  if (typeof BroadcastChannel === 'undefined') {
+    return;
+  }
+  const channel = new BroadcastChannel('zpl-auth');
+  channel.onmessage = (event: MessageEvent<{ type?: string; ok?: boolean; message?: string }>) => {
+    if (event.data?.type === 'login') {
+      onResult({ ok: event.data.ok === true, message: String(event.data.message ?? '') });
+    }
+  };
+}
+
 export async function devLogin(szName: string): Promise<void> {
   const response = await fetch('/auth/dev', {
     method: 'POST',

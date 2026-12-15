@@ -68,7 +68,3 @@ export async function fetchCached(
   await cache?.put(szUrl, new Response(bufData, { headers: { 'content-type': 'application/octet-stream' } }));
   return bufData;
 }
-
-export async function clearAssetCache(): Promise<void> {
-  await caches.delete(CACHE_NAME);
-}

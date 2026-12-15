@@ -28,6 +28,20 @@ g_dictExclude = {
 }
 g_listExcludeExt = [".dll", ".so", ".dylib", ".icns", ".ico", ".exe", ".vdf", ".fgd", ".log"]
 
+# Configuraciones de Valve que el motor ejecuta al arrancar. Traen variables de GoldSrc que Xash3D no tiene:
+# cada una era un "Unknown command" en el log (~40 líneas que tapaban errores reales). Se empaquetan sin esas
+# líneas; los binds y el resto de los valores quedan igual.
+g_listFilteredCfg = ["config.cfg", "valve.rc", "language.cfg"]
+g_setUnsupportedCommands = {
+    "s_refgain", "s_refdelay", "s_occfactor", "s_verbwet", "s_distance", "sv_language",
+    "ati_npatch", "bgmvolume", "cl_mousegrab", "con_mono", "console", "gl_ansio", "gl_dither",
+    "gl_flipmatrix", "gl_lightholes", "gl_monolights", "gl_picmip", "gl_spriteblend", "gl_texturemode",
+    "gl_wateramp", "graphheight", "hisound", "hpk_maxsize", "hud_capturemouse", "hud_takesshots",
+    "m_customaccel", "m_customaccel_exponent", "m_customaccel_max", "m_customaccel_scale", "m_filter",
+    "m_mousethread_sleep", "max_shells", "max_smokepuffs", "scoreboard_shortheaders",
+    "scoreboard_showavatars", "sp_decals", "spec_mode_internal", "voice_forcemicrecord",
+}
+
 
 def isExcluded(szGame, szRel):
     szLower = szRel.lower()
@@ -36,12 +50,26 @@ def isExcluded(szGame, szRel):
     return any(szLower.startswith(szPrefix) for szPrefix in g_dictExclude.get(szGame, []))
 
 
+def filterCfg(bufData):
+    """Quita las líneas cuyo comando no existe en Xash3D (ver g_setUnsupportedCommands)."""
+    listKept = []
+    for szLine in bufData.decode("latin-1").splitlines(keepends=True):
+        listTokens = szLine.split()
+        if listTokens and listTokens[0].strip('"').lower() in g_setUnsupportedCommands:
+            continue
+        listKept.append(szLine)
+    return "".join(listKept).encode("latin-1")
+
+
 def writePack(szName, listFiles):
     """listFiles: lista de (ruta en disco, ruta dentro del pk3). Devuelve info para el manifest."""
     szPath = g_szOut / szName
     with zipfile.ZipFile(szPath, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zipOut:
         for pathDisk, szInside in sorted(listFiles, key=lambda t: t[1]):
-            zipOut.write(pathDisk, szInside)
+            if szInside.lower() in g_listFilteredCfg:
+                zipOut.writestr(szInside, filterCfg(pathDisk.read_bytes()))
+            else:
+                zipOut.write(pathDisk, szInside)
     szHash = hashlib.sha256(szPath.read_bytes()).hexdigest()[:12]
     iSize = szPath.stat().st_size
     print(f"{szName:28s} {len(listFiles):6d} archivos  {iSize / 1048576:8.1f} MB  {szHash}")

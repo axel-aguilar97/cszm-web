@@ -36,5 +36,6 @@ Si `workMsP95` se acerca al intervalo de la pantalla (16,7 ms a 60 Hz), esa máq
 ## Notas
 
 - El tope de FPS sigue siendo `fps_max`. Con una pantalla de 60 Hz el juego dibuja como máximo 60 FPS.
-- Con la pestaña oculta el navegador frena el bucle a ~1 vuelta/s; la conexión sigue viva.
+- Con la pestaña oculta el navegador frenaba el bucle a ~1 vuelta/s o menos (medido: 0,4) y la conexión no avanzaba. Desde la Sesión 2 · Ronda 1 el bucle usa tics de un Worker sin rAF: ~50 vueltas/s de fondo.
+- Desde la Sesión 2 · Ronda 1, `fps_max` que no divide el refresco da el valor pedido (antes `fps_max 100` daba 80 en 240 Hz) y la opción de fábrica es "Sin límite (según la pantalla)".
 - Falta medir en máquinas más lentas.

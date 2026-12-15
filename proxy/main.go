@@ -118,6 +118,7 @@ func main() {
 	}
 	mux.HandleFunc("POST /rtc", handleSignal)
 	registerAuthRoutes(mux)
+	registerApiRoutes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("ok"))
 	})
