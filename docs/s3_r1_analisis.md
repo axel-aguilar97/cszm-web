@@ -659,3 +659,10 @@ Probado desde la red interna de Docker con un script que hace el mismo apretón 
   - un clic en el juego lo cerró y devolvió el foco al juego.
 - El panel del navegador no permite capturar el puntero: falta ver en Chrome/Edge que la cámara vuelve a moverse al cerrar.
 - Compatibilidad: decidido seguir con xashds (solo protocolo 49).
+
+## Ajuste: nombre al apuntar en la página
+
+- El texto al apuntar (StatusText/StatusValue, `statusbar.cpp`) pasa a la página como evento `aim`: `{show, relation, player, name, team, number, text}`. Relación 1 aliado, 2 enemigo, 3 rehén; `number` es la vida (-1 si el juego no la manda, como con enemigos).
+- El cliente lo manda solo cuando cambia y deja de dibujarlo; con `zpl_webui 0` vuelve el texto original. Los espectadores no lo reciben (igual que el original).
+- La página (`ui/aim.ts`) lo muestra debajo de la mira: relación, nombre en el color del equipo y vida. Si un plugin manda otro formato, se muestra la línea tal cual.
+- Probado con bots: "Enemigo ChRoNo" (T, sin vida) y "Aliado red devil 100%" (CT).

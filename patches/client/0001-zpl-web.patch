@@ -174,7 +174,7 @@ index 9ae956c..fb8ab80 100644
  	// all things that have own background and must be drawn last
  	m_ProgressBar.Init();
 diff --git a/cl_dll/hud.h b/cl_dll/hud.h
-index 0047462..636254e 100644
+index 0047462..3705138 100644
 --- a/cl_dll/hud.h
 +++ b/cl_dll/hud.h
 @@ -212,6 +212,8 @@ public:
@@ -186,7 +186,21 @@ index 0047462..636254e 100644
  private:
  	float m_fFade;
  	RGBA  m_rgba;
-@@ -588,6 +590,10 @@ public:
+@@ -436,6 +438,13 @@ protected:
+ 	float *m_pflNameColors[MAX_STATUSBAR_LINES];
+ 
+ 	cvar_t *hud_centerid;
++
++#if defined( __EMSCRIPTEN__ )
++	// ZPL Web: partes de la línea 0 para la página (relación %c, jugador %p, número %i; -1 = sin número)
++	int m_iAimRelation;
++	int m_iAimPlayer;
++	int m_iAimNumber;
++#endif
+ };
+ 
+ struct extra_player_info_t 
+@@ -588,6 +597,10 @@ public:
  	CHudMsgFunc(Battery);
  	CHudMsgFunc(ArmorType);
  	
@@ -197,7 +211,7 @@ index 0047462..636254e 100644
  private:
  	enum armortype_t {
  		Vest = 0,
-@@ -733,6 +739,7 @@ public:
+@@ -733,6 +746,7 @@ public:
  	//could use a friend declaration instead...
  	void EnableIcon( const char *pszIconName, unsigned char red, unsigned char green, unsigned char blue );
  	void DisableIcon( const char *pszIconName );
@@ -205,7 +219,7 @@ index 0047462..636254e 100644
  
  	friend class CHudScoreboard;
  
-@@ -765,6 +772,8 @@ public:
+@@ -765,6 +779,8 @@ public:
  	int Draw( float flTime );
  	CHudMsgFunc(Money);
  	CHudMsgFunc(BlinkAcct);
@@ -214,7 +228,7 @@ index 0047462..636254e 100644
  
  private:
  	int m_iMoneyCount;
-@@ -811,6 +820,8 @@ public:
+@@ -811,6 +827,8 @@ public:
  	CHudMsgFunc(ShowTimer);
  
  	int m_right;
@@ -420,10 +434,10 @@ index 1b3e5c7..cca4493 100644
  }
 diff --git a/cl_dll/hud/zpl_web_ui.cpp b/cl_dll/hud/zpl_web_ui.cpp
 new file mode 100644
-index 0000000..75f076e
+index 0000000..2094870
 --- /dev/null
 +++ b/cl_dll/hud/zpl_web_ui.cpp
-@@ -0,0 +1,649 @@
+@@ -0,0 +1,686 @@
 +/*
 +zpl_web_ui.cpp - ZPL Web: capa de UI de la página (ver zpl_web_ui.h)
 +*/
@@ -698,6 +712,7 @@ index 0000000..75f076e
 +static char g_szLastRound[512];
 +static char g_szLastSpec[384];
 +static char g_szLastHud[512];
++static char g_szLastAim[512];
 +static char g_szLastWeapons[2048];
 +static int g_iLastScoreboard = -1;
 +
@@ -708,6 +723,7 @@ index 0000000..75f076e
 +	g_szLastRound[0] = '\0';
 +	g_szLastSpec[0] = '\0';
 +	g_szLastHud[0] = '\0';
++	g_szLastAim[0] = '\0';
 +	g_szLastWeapons[0] = '\0';
 +	g_iLastScoreboard = -1;
 +}
@@ -1035,6 +1051,41 @@ index 0000000..75f076e
 +	zplUiSend( "bar", szJson );
 +}
 +
++void zplUiAim( int iRelation, int iPlayer, int iNumber, const char *szText )
++{
++	if( !zplUiEnabled() )
++		return;
++	char szJson[sizeof( g_szLastAim )];
++	if( !szText[0] )
++	{
++		snprintf( szJson, sizeof( szJson ), "{\"show\":false}" );
++	}
++	else
++	{
++		const char *szName = "";
++		int iTeam = 0;
++		if( iPlayer > 0 && iPlayer <= MAX_PLAYERS )
++		{
++			GetPlayerInfo( iPlayer, &g_PlayerInfoList[iPlayer] );
++			if( g_PlayerInfoList[iPlayer].name )
++				szName = g_PlayerInfoList[iPlayer].name;
++			iTeam = g_PlayerExtraInfo[iPlayer].teamnumber;
++		}
++		char szNameJson[160];
++		zplUiJsonString( szName, szNameJson, sizeof( szNameJson ));
++		char szTextJson[300];
++		zplUiJsonString( szText, szTextJson, sizeof( szTextJson ));
++		snprintf( szJson, sizeof( szJson ),
++			"{\"show\":true,\"relation\":%d,\"player\":%d,\"name\":%s,\"team\":%d,\"number\":%d,\"text\":%s}",
++			iRelation, iPlayer, szNameJson, iTeam, iNumber, szTextJson );
++	}
++	// Solo cuando cambia: Draw llama en cada frame
++	if( !strcmp( szJson, g_szLastAim ))
++		return;
++	strcpy( g_szLastAim, szJson );
++	zplUiSend( "aim", szJson );
++}
++
 +void zplUiThink( float flTime )
 +{
 +	bool bEnabled = zplUiEnabled();
@@ -1075,10 +1126,10 @@ index 0000000..75f076e
 +#endif // __EMSCRIPTEN__
 diff --git a/cl_dll/hud/zpl_web_ui.h b/cl_dll/hud/zpl_web_ui.h
 new file mode 100644
-index 0000000..e14b106
+index 0000000..9d32b90
 --- /dev/null
 +++ b/cl_dll/hud/zpl_web_ui.h
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,50 @@
 +/*
 +zpl_web_ui.h - ZPL Web: capa de UI de la página (solo build web)
 +
@@ -1124,6 +1175,9 @@ index 0000000..e14b106
 +void zplUiCenter( const char *szText );
 +// Barra de progreso (BarTime/BarTime2): duración en segundos (0 = se cancela) y porcentaje con el que arranca
 +void zplUiBar( int iDuration, float flStartPercent );
++// Texto al apuntar (StatusText/StatusValue): relación (1 aliado, 2 enemigo, 3 rehén, 0 otra), jugador, número
++// (vida; -1 = no se muestra) y la línea ya armada por si un plugin manda otro formato. Vacío = se oculta.
++void zplUiAim( int iRelation, int iPlayer, int iNumber, const char *szText );
 +
 +#endif
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
@@ -1357,6 +1411,98 @@ index 1be76c1..f9a0614 100644
 +	}
 +	return false;
 +}
+diff --git a/cl_dll/statusbar.cpp b/cl_dll/statusbar.cpp
+index a33f2e0..cd21917 100644
+--- a/cl_dll/statusbar.cpp
++++ b/cl_dll/statusbar.cpp
+@@ -26,6 +26,7 @@
+ #include <string.h>
+ #include <stdio.h>
+ #include "draw_util.h"
++#include "hud/zpl_web_ui.h" // ZPL Web
+ 
+ #define STATUSBAR_ID_LINE		0
+ 
+@@ -78,6 +79,11 @@ void CHudStatusBar :: Reset( void )
+ 	// reset our colors for the status bar lines (yellow is default)
+ 	for ( i = 0; i < MAX_STATUSBAR_LINES; i++ )
+ 		m_pflNameColors[i] = g_ColorYellow;
++
++#if defined( __EMSCRIPTEN__ )
++	m_szStatusBar[STATUSBAR_ID_LINE][0] = 0;
++	zplUiAim( 0, 0, -1, "" );
++#endif
+ }
+ 
+ void CHudStatusBar :: ParseStatusString( int line_num )
+@@ -94,6 +100,15 @@ void CHudStatusBar :: ParseStatusString( int line_num )
+ 
+ 	char *src_start = src, *dst_start = dst;
+ 
++#if defined( __EMSCRIPTEN__ )
++	if( line_num == STATUSBAR_ID_LINE )
++	{
++		m_iAimRelation = 0;
++		m_iAimPlayer = 0;
++		m_iAimNumber = -1;
++	}
++#endif
++
+ 	while ( *src != 0 )
+ 	{
+ 		while ( *src == '\n' )
+@@ -157,6 +172,10 @@ void CHudStatusBar :: ParseStatusString( int line_num )
+ 									strncpy( szRepString, g_PlayerInfoList[indexval].name, MAX_PLAYER_NAME_LENGTH );
+ 									gHUD.m_Health.m_iPlayerLastPointedAt = indexval;
+ 									m_pflNameColors[line_num] = GetClientColor( indexval );
++#if defined( __EMSCRIPTEN__ )
++									if( line_num == STATUSBAR_ID_LINE )
++										m_iAimPlayer = indexval;
++#endif
+ 								}
+ 							}
+ 
+@@ -168,11 +187,19 @@ void CHudStatusBar :: ParseStatusString( int line_num )
+ 								g_PlayerExtraInfo[gHUD.m_Health.m_iPlayerLastPointedAt].showhealth = gHUD.m_flTime + 5.0f;
+ 							}
+ 							sprintf( szRepString, "%d", indexval );
++#if defined( __EMSCRIPTEN__ )
++							if( line_num == STATUSBAR_ID_LINE )
++								m_iAimNumber = indexval;
++#endif
+ 							break;
+ 						case 'h':  // health
+ 							InsertTextMsg(szRepString, MAX_PLAYER_NAME_LENGTH, "Health");
+ 							break;
+ 						case 'c':
++#if defined( __EMSCRIPTEN__ )
++							if( line_num == STATUSBAR_ID_LINE )
++								m_iAimRelation = indexval;
++#endif
+ 							if( indexval == 1 )
+ 							{
+ 								InsertTextMsg(szRepString, MAX_PLAYER_NAME_LENGTH, "Friend");
+@@ -220,6 +247,20 @@ int CHudStatusBar :: Draw( float fTime )
+ 		m_bReparseString = FALSE;
+ 	}
+ 
++#if defined( __EMSCRIPTEN__ )
++	// ZPL Web: la página muestra a quién se apunta (los espectadores no lo ven)
++	if( zplUiEnabled() )
++	{
++		if( g_iUser1 > 0 || !m_szStatusBar[STATUSBAR_ID_LINE][0] )
++			zplUiAim( 0, 0, -1, "" );
++		else
++			zplUiAim( m_iAimRelation, m_iAimPlayer, m_iAimNumber, m_szStatusBar[STATUSBAR_ID_LINE] );
++		if( !m_szStatusBar[STATUSBAR_ID_LINE][0] )
++			m_iFlags &= ~HUD_DRAW;
++		return 1;
++	}
++#endif
++
+ 	if( g_iUser1 > 0 )
+ 	{
+ 		// this is a spectator, so don't draw any statusbars
 diff --git a/cl_dll/text_message.cpp b/cl_dll/text_message.cpp
 index c298877..7a18d0d 100644
 --- a/cl_dll/text_message.cpp

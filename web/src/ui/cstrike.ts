@@ -194,6 +194,13 @@ export const CHAT_FORMATS: Record<string, { prefix: string; team?: number; nameC
 };
 
 // --- Textos del centro (ui/center.ts) y barra de progreso
+// Texto al apuntar (%c del StatusText): 1 aliado, 2 enemigo, 3 rehén
+export const AIM_RELATIONS: Record<number, string> = {
+  1: 'Aliado',
+  2: 'Enemigo',
+  3: 'Rehén',
+};
+
 export const CENTER = {
   seconds: 4, // cuánto queda cada aviso
   maxLines: 3, // avisos distintos a la vez (el más viejo se va)

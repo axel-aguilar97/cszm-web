@@ -19,6 +19,7 @@ import { initHud } from './ui/hud';
 import { initMotd, motdTestText } from './ui/motd';
 import { initServerUi } from './ui/server';
 import { initChat } from './ui/chat';
+import { initAimInfo } from './ui/aim';
 import { initCenterPrint, initProgressBar } from './ui/center';
 import { initScoreboard } from './ui/scoreboard';
 import { initSpectatorPanel } from './ui/spectator';
@@ -457,6 +458,7 @@ initSpectatorPanel();
 initHud();
 initCenterPrint();
 initProgressBar();
+initAimInfo();
 // El chat abierto suelta el puntero (cámara quieta, se puede ir al historial y bajar con la rueda) como los
 // menús del juego; al cerrarlo (Enter, Escape o clic afuera: gestos del usuario) se vuelve a capturar
 const g_chat = initChat((szCommand) => sendCommands([szCommand]), () => {
