@@ -1,0 +1,255 @@
+# Sesión 4 · Ronda 1 — Varios servidores y varios mods (análisis)
+
+Propuesta de estructura para pasar de "un servidor de pruebas" a **cszm-web** (Counter-Strike-Zombies: Web):
+una página con un selector de servidores, cada uno con su mod, sus plugins, sus bots y sus recursos.
+
+## 0. Conclusión corta
+
+- **Sí, se pueden tener dos o más mods en el mismo proyecto**, y es barato *si todos son mods sobre la base de CS 1.6*
+  (ReGameDLL + AMXX): comparten el motor WASM, el cliente (`client`/`menu` .so), la UI de la página y los paquetes
+  base. Lo que cambia por mod son los plugins del servidor y un paquete de recursos propio.
+- Un mod que necesite **otro cliente** (HUD o predicción de armas en C++, u otro juego base que no sea CS) también es
+  posible, pero cuesta mucho más: otro build WASM del cliente, otro gamedir y más descarga. Hoy no hace falta: el HUD,
+  los menús, el chat y los modales ya se dibujan en la página y el servidor los maneja por el canal `ZplUi`.
+- Estructura propuesta: **mods** (qué se juega: plugins + configs + recursos) separados de **servidores** (una
+  instancia de un mod: nombre, cupo, mapa, dónde corre). Un mod puede tener varios servidores.
+- La red escala por **nodos**: cada máquina con servidores tiene su propio proxy WebRTC al lado de sus xashds. El
+  sitio central (página, login, API, lista de servidores) es uno solo.
+- "Jugar solo" en el navegador sin servidor **no es viable** (AMXX solo existe en x86 32 bits, no compila a WASM).
+  Jugar solo = un servidor con bots, o más adelante salas privadas creadas a pedido.
+
+## 1. Cómo está hoy (lo que hay que generalizar)
+
+| Pieza | Hoy | Atado a un solo servidor por |
+|---|---|---|
+| Página | `main.ts` escribe `connect 10.27.0.1:27015` y baja todo lo del `manifest.json` | un solo manifest, sin elección de servidor |
+| Proxy | `ZPL_GAME_SERVER=xashds:27015`, `POST /rtc` | un destino UDP fijo |
+| Paquetes | `valve-core`, `cstrike-core`, `map-*`, `map-textures`, `cstrike-zpl` | un único paquete propio y una única lista de mapas |
+| Servidor | una imagen `zpl-web/xashds` que compila **todos** `plugins/*.sma` | plugins de todos mezclados en una imagen |
+| Configs | `server/overlay/cstrike/...` (plugins.ini, server.cfg, mapcycle) | un solo juego de configs |
+| Baneos | `banid`/`addip` en la memoria/archivos de cada xashds | cada servidor tiene su lista |
+| Bots | YaPB con un volumen `yapb-train` | compartido sin separar por servidor |
+
+La dirección `10.27.0.1:27015` es ficticia (el canal WebRTC la reemplaza), así que **puede quedar igual para todos
+los servidores**: lo que elige el destino real es el proxy, según el servidor que pidió la página.
+
+## 2. ¿Dos o más mods en el mismo proyecto? Tres niveles
+
+| Nivel | Qué cambia por mod | Cliente WASM | Costo | Ejemplos |
+|---|---|---|---|---|
+| **A. Mod sobre CS** (recomendado) | plugins AMXX, configs, recursos propios (modelos, sonidos, sprites, mapas) | el mismo para todos | bajo | zombies, clásico, deathrun, gungame, jailbreak |
+| **B. Mod sobre CS con gamedir propio** | además puede pisar archivos base sin afectar a otros mods | el mismo, con `-game <mod>` | medio | solo si un mod reemplaza muchos archivos base |
+| **C. Otro juego base** | otro game DLL y otro `client.so` | uno por juego | alto | algo que no sea CS (HLDM, juego propio) |
+
+**Recomendación: nivel A para todo.** Motivos:
+
+- ReGameDLL, el módulo `cstrike` de AMXX y YaPB esperan el gamedir `cstrike`. Con un gamedir propio (nivel B) hay que
+  verificar cada uno y probablemente tocar código.
+- Cada servidor manda solo sus propios archivos: si el mod zombi cambia `models/v_knife.mdl`, va en su paquete y el
+  navegador lo monta **solo cuando entra a ese servidor**. Al salir, la página se recarga (`leaveToHome`), así que no
+  quedan recursos de un mod mezclados con los de otro.
+- La caché del navegador comparte lo pesado (`valve-core` + `cstrike-core`, ~96 MB) entre todos los servidores:
+  cambiar de servidor baja solo el paquete del mod y los mapas que falten.
+
+Límite de A: las armas nuevas hechas desde AMXX no tienen predicción en el cliente (igual que en cualquier servidor
+de CS 1.6 con mods). Se ven bien con `v_`/`p_`/`w_` propios; lo que no se puede es lógica de arma nueva predicha
+del lado del cliente sin tocar el `client.so`. Si algún día hace falta, ese mod pasa a ser un caso especial (cliente
+con cambios, compilado una vez y compartido si no rompe a los demás).
+
+## 3. Arquitectura propuesta
+
+```
+                         ┌───────────────── Sitio central ─────────────────┐
+ Navegador ──HTTPS──────►│ página (web/)  ·  login Discord  ·  API          │
+   │                     │ lista de servidores + estado  ·  base de datos  │
+   │                     └──────────────────────────────────────────────────┘
+   │  1) GET /api/servers  (nombre, mod, mapa, jugadores, nodo)
+   │  2) baja paquetes base + paquete del mod + mapas de ese servidor
+   │  3) POST https://<nodo>/rtc {server, ticket}
+   ▼
+ ┌──────────── Nodo (una máquina) ────────────┐
+ │ proxy WebRTC ──UDP──► xashds "zm-1"  (mod zombie)  │
+ │              ──UDP──► xashds "zm-2"  (mod zombie)  │
+ │              ──UDP──► xashds "pub-1" (mod clasico) │
+ └────────────────────────────────────────────┘
+```
+
+- **Un proxy por nodo, con varios destinos**: `/rtc` recibe el id del servidor y el proxy lo busca en su lista
+  (`id -> host:puerto`, secreto propio). Ventaja: un solo puerto UDP de WebRTC por máquina y nada de latencia extra
+  (el proxy está al lado del servidor).
+- **Al principio todo vive en un solo nodo y el sitio central es el mismo proxy** (como hoy). La separación sitio /
+  nodo se hace cuando haya una segunda máquina: el sitio entrega un **ticket** firmado y corto (cuenta, servidor,
+  vencimiento de ~60 s) y el proxy del nodo lo valida con un secreto compartido. Así la cookie de sesión no tiene que
+  viajar a otros dominios.
+- **Estado de los servidores**: el proxy consulta cada xashds cada pocos segundos (consulta `info` de GoldSrc/Xash:
+  mapa, jugadores, cupo) y el sitio lo muestra en el inicio. Un servidor que no responde aparece como "fuera de línea".
+
+## 4. Estructura del repositorio propuesta
+
+```
+cszm-web/
+├─ engine/                  # hoy: build/, patches/, tools/fetch_*, versions.env (sin cambios de fondo)
+├─ web/                     # página: selector de servidores en el inicio
+├─ proxy/                   # varios destinos, /api/servers, tickets
+├─ server/
+│  ├─ base/                 # imagen base: xashds + ReGameDLL + Metamod + AMXX + ReAPI + YaPB
+│  │  ├─ Dockerfile
+│  │  └─ entrypoint.sh
+│  └─ compose/              # docker-compose de desarrollo (y luego uno por nodo)
+├─ plugins/
+│  └─ common/               # para todos los mods: zpl_web_compat, include/zpl_web_ui.inc, ...
+├─ mods/
+│  ├─ classic/              # mod de referencia: CS normal con la UI web (sirve de prueba)
+│  │  ├─ mod.json           # id, nombre, descripción, mapas, plugins comunes que usa
+│  │  ├─ plugins/*.sma      # plugins propios del mod
+│  │  ├─ overlay/cstrike/   # plugins.ini, server.cfg, mapcycle.txt, configs de AMXX y de YaPB
+│  │  └─ content/cstrike/   # recursos propios (models/, sound/, sprites/, gfx/, resource/)
+│  └─ zombie/
+│     └─ ...
+├─ servers/
+│  └─ servers.json          # instancias: qué mod, nombre visible, cupo, mapa inicial, nodo, visible o no
+├─ assets/  dist/  .work/   # locales, ignorados (como hoy)
+└─ docs/
+```
+
+Ejemplo de `servers.json`:
+
+```json
+[
+  { "id": "zm-1",  "name": "Zombies #1", "mod": "zombie",  "node": "local", "maxPlayers": 32, "map": "zm_base", "visible": true },
+  { "id": "pub-1", "name": "Clásico",    "mod": "classic", "node": "local", "maxPlayers": 20, "map": "de_dust2", "visible": true }
+]
+```
+
+### 4.1 Imágenes de Docker por capas
+
+- `cszm/xashds-base`: motor + addons + plugins comunes. Se reconstruye poco.
+- `cszm/mod-<id>` (`FROM cszm/xashds-base`): compila **solo** los `.sma` de ese mod y copia su overlay. Un error de
+  un plugin rompe solo ese mod, no todos.
+- Cada servidor es un contenedor de la imagen de su mod con variables propias (puerto, nombre, cupo, mapa, secreto,
+  volumen de YaPB **por servidor**). Dos servidores zombi usan la misma imagen.
+- El `docker-compose.yml` de cada nodo se puede **generar** desde `servers.json` con un script, para no mantener la
+  lista en dos lugares.
+
+### 4.2 Paquetes de recursos
+
+`tools/pack_assets.py` pasa a leer `mods/*/mod.json`:
+
+- base compartida: `valve-core.pk3`, `cstrike-core.pk3`, `map-textures.pk3` (texturas de todos los mapas), `map-<x>.pk3`;
+- por mod: `mod-<id>.pk3` con su `content/`;
+- `manifest.json` con una entrada por mod: sus paquetes y sus mapas.
+
+La página baja **base + paquete del mod + mapas del servidor elegido**. Mapas que se agreguen después al ciclo de un
+servidor requieren que la página los conozca antes de entrar: hoy no hay descarga de mapas durante la partida (el
+cliente los tiene todos desde el inicio). Con pocos mapas por servidor alcanza; con muchos, habrá que bajar el mapa
+cuando el servidor lo cambie (pendiente para más adelante).
+
+## 5. Cuentas, baneos y datos entre servidores
+
+- **Login**: uno solo para todo el sitio (ya funciona así). La cuenta (`DISCORD_<id>`) es la misma en todos los servidores.
+- **Baneos**: hoy cada xashds guarda los suyos. Para una comunidad con varios servidores conviene una **lista central**
+  en la base: el proxy rechaza en `/rtc` (antes de abrir el canal) y el servidor sigue aplicando `banid`/`addip` como
+  respaldo. Permite banear "de un servidor" o "de todos".
+- **Base de datos** (todavía no existe): una sola base con tablas comunes (cuentas, baneos, admins) y tablas por mod
+  (niveles, estadísticas del zombi, etc.). Los plugins no hablan directo con la base pública: lo hacen por el módulo
+  SQL de AMXX contra la misma base o por la API, a decidir cuando se arme la primera tabla.
+- **Admins**: por servidor o globales, guardados en la base, nunca a ids `GUEST_*` (sigue valiendo la regla de hoy).
+
+## 6. Bots
+
+- YaPB por servidor, con su configuración en `mods/<id>/overlay/.../yapb` y su volumen `yapb-train` propio (los mapas
+  de cada mod son distintos).
+- "Bots más inteligentes" depende del mod: en clásico alcanza con subir dificultad, personalidades y cupos; en zombis
+  YaPB no sabe que hay zombis, hay que enseñárselo desde un plugin (cambiar equipos, armas, objetivos) o con las
+  opciones de modo que traiga la versión de YaPB que usemos. Es trabajo de cada mod, no de la estructura.
+- Los bots gastan CPU del servidor: el cupo (`yb_quota`, llenar hasta N y salir cuando entran humanos) se define por
+  servidor en `servers.json` o en el `server.cfg` del mod.
+
+## 7. Jugar con amigos o solo
+
+| Opción | Cómo | Ventajas | Desventajas |
+|---|---|---|---|
+| Servidores fijos con bots | lo de esta propuesta | simple, sin costo extra | no es privado |
+| "Invitar" a un servidor fijo | enlace `?server=zm-1` que lleva al mismo servidor | casi gratis | si está lleno no entran |
+| Salas privadas a pedido | el sitio crea un contenedor del mod con contraseña y lo borra al vaciarse | privado, para jugar solo o en grupo | orquestador, límite de CPU por nodo, abuso |
+| Servidor dentro del navegador | — | — | **no viable**: AMXX y sus módulos son x86 32 bits |
+
+Recomendación: servidores fijos + enlace para invitar ahora; salas a pedido más adelante, cuando haya nodos de
+producción y se sepa cuánto consume cada servidor.
+
+## 8. Cambio de nombre a cszm-web
+
+Qué toca, de más visible a más interno:
+
+| Qué | Dónde | Riesgo |
+|---|---|---|
+| Repo de GitHub `zpl-web` → `cszm-web` | GitHub (redirige el remoto viejo) | bajo |
+| Carpeta local | `D:\AMXX\Mi comunidad\Zombie Levels Web` | bajo, pero lo hacés vos con las sesiones cerradas |
+| Título, README, textos de la página | `web/index.html`, `README.md`, docs nuevos | bajo |
+| Proyecto de compose, imágenes, redes, volúmenes | `name: zpl-web`, `zpl-web/xashds`, `zplnet`, `zpl-wasm-build` | medio: hay que reconstruir; el volumen de YaPB se pierde salvo que se copie |
+| Variables `ZPL_*`, cvar `sv_zpl_proxy_secret`, paquetes `pkt zplrealip` | proxy, entrypoint, motor | medio: requiere rebuild del motor y del servidor juntos |
+| Funciones `zplWeb*`, `ZplUi`, `zpl_web_*.sma/inc` | motor, cliente, plugins | medio-alto: mucho código, sin beneficio para el jugador |
+| Claves `zpl-*` del navegador | `localStorage` | sin migración, los jugadores pierden opciones y teclas |
+
+Propuesta: **renombrar ya lo visible** (repo, README, títulos, compose, imágenes) y dejar los prefijos internos
+(`ZPL_`, `zplWeb`, `ZplUi`, `zpl-*`) para una ronda aparte o dejarlos como están. "ZPL" pasa a ser el nombre del mod
+zombi de la comunidad dentro de cszm-web, así que esos nombres internos siguen teniendo sentido. Si se renombran,
+hacerlo todo junto, con la migración de `localStorage` en la página.
+
+## 9. Ventajas y desventajas de la estructura
+
+**Ventajas**
+- Agregar un mod = una carpeta en `mods/`; agregar un servidor = una línea en `servers.json`.
+- Un plugin roto afecta solo a su mod; la base se prueba una vez.
+- Descarga compartida en caché; cambiar de servidor es rápido.
+- Escala de una máquina a varias sin cambiar la página (solo la URL del nodo en la lista).
+
+**Desventajas / riesgos**
+- Más piezas que mantener: build por mod, lista de servidores, consultas de estado.
+- Todos los mods comparten la versión del motor y del cliente: actualizar el motor es para todos a la vez.
+- Recursos base de Valve: siguen siendo un bloqueo para publicar el sitio, con uno o con diez servidores. Los
+  recursos propios de cada mod ayudan, pero `valve-core`/`cstrike-core` siguen siendo de Valve.
+- Con varios servidores en una máquina hay que medir CPU (los bots son lo que más gasta) y ancho de banda del proxy.
+- Baneos y admins centrales requieren la base de datos, que todavía no existe.
+
+## 10. Plan por rondas (sugerido)
+
+1. **Renombre visible** a cszm-web (repo, README, títulos, compose, imágenes).
+2. **Reorganizar el repo**: `server/base`, `plugins/common`, `mods/classic` (lo de hoy pasa a ser el mod clásico de
+   prueba), imagen por mod. Sin cambios para el jugador.
+3. **Varios servidores en local**: `servers.json`, compose con dos servidores (dos mods), proxy con varios destinos,
+   `/api/servers` con estado, selector en el inicio, enlace `?server=`.
+4. **Paquetes por mod** en `pack_assets.py` y en la página.
+5. **Mod zombi desde cero** en `mods/zombie` (plugins base, recursos propios, bots).
+6. Base de datos: cuentas, baneos y admins centrales.
+7. Producción: nodo real, tickets entre sitio y nodo, medición de carga.
+
+## Ronda 1 — renombre visible, hecha (15/12/2026)
+
+- Página: título, encabezado del inicio, título por defecto de los modales y del scoreboard: "Counter-Strike-Zombies: Web".
+  La ventana emergente del login de Discord también.
+- `README.md` nuevo; `web/package.json` y `.claude/launch.json`: `cszm-web`; módulo Go
+  `github.com/axel-aguilar97/cszm-web/proxy` (no hay imports internos que dependan de él).
+- Docker: proyecto `cszm-web`, imágenes `cszm-web/xashds:dev` y `cszm-web/proxy:dev`, red `gamenet`. La imagen de
+  build se etiquetó `cszm-web/wasm-builder:7.0.5` y su caché se copió al volumen `cszm-wasm-build`, así que el comando
+  de build pasa a ser:
+  ```
+  docker run --rm -v "$sRoot\.work\engine:/src/engine" -v "$sRoot\.work\client:/src/client" -v cszm-wasm-build:/build -v "$sRoot\dist\engine:/dist" -v "$sRoot\build:/scripts:ro" cszm-web/wasm-builder:7.0.5 bash /scripts/build-wasm.sh all
+  ```
+- Vistable de YaPB: copiada de `zpl-web_yapb-train` a `cszm-web_yapb-train` (el servidor la cargó sin recalcular).
+- `hostname` del servidor de desarrollo: `cszm-web - DEV`.
+- Sin cambiar a propósito: `ZPL_*`, `sv_zpl_proxy_secret`, `zplWeb*`, `ZplUi`, `zpl_web_*.sma/inc`, claves `zpl-*` del
+  navegador, la caché `zpl-web-assets-` (cambiarla haría bajar otra vez ~100 MB a cada jugador) y los parches
+  `0001-zpl-web.patch`.
+- Probado: inicio con el nombre nuevo, entrar como invitado (`GUEST_1`), el MOTD muestra `CSZM-WEB - DEV`, sin errores
+  en la consola; `tsc --noEmit`, `go vet` y `gofmt` limpios.
+- Quedan del nombre viejo, para borrar cuando se confirme que todo anda: imágenes `zpl-web/*`, volúmenes
+  `zpl-web_yapb-train` y `zpl-wasm-build`. Fuera del repositorio: el nombre del repo en GitHub y la carpeta local.
+- Visto al probar: mientras se juega, la pestaña dice "Counter-Strike" (lo pone el motor con el nombre del juego).
+
+## 11. Preguntas abiertas
+
+- ¿Renombrar también los prefijos internos (`ZPL_`, `zplWeb`, `zpl-*`) o dejarlos?
+- ¿El mod "clásico" queda como servidor real o solo como mod de prueba interno?
+- ¿Los servidores de producción van a estar en una sola máquina al principio, o en varias desde el arranque?
+- ¿Baneos por servidor o globales desde el comienzo?

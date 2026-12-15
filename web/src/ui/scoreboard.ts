@@ -106,7 +106,7 @@ export function initScoreboard(): void {
     elHeader.className = 'ui-sb-header';
     const elServer = document.createElement('span');
     elServer.className = 'ui-sb-server';
-    elServer.textContent = state.round?.server || 'Zombie Plague Levels';
+    elServer.textContent = state.round?.server || 'Counter-Strike-Zombies: Web';
     const elMap = document.createElement('span');
     elMap.className = 'ui-sb-map';
     elMap.textContent = state.round?.map ?? '';

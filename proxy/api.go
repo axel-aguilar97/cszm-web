@@ -15,7 +15,7 @@ import (
 
 type apiPlayer struct {
 	Logged   bool   `json:"logged"`
-	Account  string `json:"account"`  // authid en el servidor: DISCORD_<id> o DEV_<nombre>; vacío si es invitado
+	Account  string `json:"account"` // authid en el servidor: DISCORD_<id> o DEV_<nombre>; vacío si es invitado
 	Name     string `json:"name"`
 	Provider string `json:"provider"` // discord, dev o vacío
 }

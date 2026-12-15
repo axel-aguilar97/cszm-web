@@ -44,7 +44,7 @@ export interface GameModal {
   setHeading(szHeading: string): void;
 }
 
-const DEFAULT_HEADING = 'Zombie Plague Levels';
+const DEFAULT_HEADING = 'Counter-Strike-Zombies: Web';
 
 function keyFromEvent(event: KeyboardEvent): string | null {
   const listMatch = /^(?:Digit|Numpad)([0-9])$/.exec(event.code);

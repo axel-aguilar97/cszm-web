@@ -1,4 +1,4 @@
-module github.com/axel-aguilar97/zpl-web/proxy
+module github.com/axel-aguilar97/cszm-web/proxy
 
 go 1.27
 

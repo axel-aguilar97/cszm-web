@@ -21,6 +21,7 @@
 // Login en ventana emergente (para no cortar la partida): con ?popup=1 el callback no redirige.
 // Responde una página mínima que avisa el resultado a la página del juego por BroadcastChannel
 // ("zpl-auth", mismo origen) y se cierra sola.
+//
 //	POST /auth/logout            borra la sesión
 //	POST /auth/dev               {"name": "..."} (solo con ZPL_AUTH_DEV=1)
 package main
@@ -297,7 +298,7 @@ func writeLoginPopupResult(w http.ResponseWriter, bOk bool, szMessage string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	fmt.Fprintf(w, `<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><title>Zombie Plague Levels</title></head>
+<html lang="es"><head><meta charset="utf-8"><title>Counter-Strike-Zombies: Web</title></head>
 <body style="margin:0;display:grid;place-items:center;height:100vh;background:#0c0f0d;color:#dfe6e1;font:16px system-ui,sans-serif">
 <p>%s</p>
 <script>

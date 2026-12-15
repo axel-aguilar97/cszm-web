@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Corre DENTRO de la imagen zpl-web/wasm-builder.
+# Corre DENTRO de la imagen cszm-web/wasm-builder.
 #   /src/engine, /src/client -> clones de trabajo (.work/)
 #   /build                   -> volumen con los directorios intermedios
 #   /dist                    -> salida final (dist/engine en el repo)
