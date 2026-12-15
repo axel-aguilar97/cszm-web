@@ -23,6 +23,21 @@ cp -r --remove-destination /opt/zpl/overlay/. "$szInstall/"
 chmod -R u+rwX "$szInstall/cstrike/addons"
 mkdir -p "$szInstall/cstrike/logs" "$szInstall/cstrike/addons/amxmodx/logs"
 
+# YaPB guarda en data/train lo que calcula de cada mapa (vistable, matriz de distancias, experiencia). Como
+# cstrike/ se rearma en cada arranque, sin esto la vistable se reconstruía siempre (~5 min de CPU y bots que ven
+# peor mientras tanto). Se guarda en un volumen (docker-compose.yml) y data/train pasa a ser un enlace a él.
+szYapbTrain="$szInstall/cstrike/addons/yapb/data/train"
+szYapbStore=/var/lib/zpl/yapb-train
+if [[ -d "$szYapbStore" && -w "$szYapbStore" ]]; then
+	if [[ -d "$szYapbTrain" && ! -L "$szYapbTrain" ]]; then
+		cp -rn "$szYapbTrain/." "$szYapbStore/" # lo que trae YaPB, sin pisar lo ya calculado
+		rm -rf "$szYapbTrain"
+	fi
+	ln -sfn "$szYapbStore" "$szYapbTrain"
+else
+	echo "Aviso: sin volumen en $szYapbStore, YaPB va a recalcular la vistable en cada arranque" >&2
+fi
+
 szBinary="$szInstall/xash"
 [[ -x "$szBinary" ]] || szBinary="$(find "$szInstall" -maxdepth 1 -type f -perm -u+x -name 'xash*' | head -n1)"
 # Secreto compartido con zpl-proxy (IP real de los jugadores web); no se imprime

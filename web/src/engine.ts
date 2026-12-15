@@ -79,18 +79,20 @@ function splitPath(szPath: string): [string, string] {
 export async function createEngine(
   elCanvas: HTMLCanvasElement,
   listFiles: GameFile[],
+  engineVersions: Record<string, string>, // xash.js / xash.wasm -> hash del manifest (?v=: la caché HTTP se renueva)
   onLog: (szLine: string, bError: boolean) => void,
   zplNet?: ZplNet,
   onEvent?: EngineEventHandler,
 ): Promise<XashModule> {
-  await loadScript('/engine/xash.js');
+  const engineUrl = (szFile: string) => `/engine/${szFile}${engineVersions[szFile] ? `?v=${engineVersions[szFile]}` : ''}`;
+  await loadScript(engineUrl('xash.js'));
   if (!window.Xash3D) {
     throw new Error('xash.js no definió Xash3D (¿build con -sMODULARIZE=1 -sEXPORT_NAME=Xash3D?)');
   }
 
   return window.Xash3D({
     canvas: elCanvas,
-    locateFile: (szPath) => `/engine/${szPath}`,
+    locateFile: engineUrl,
     print: (szText) => onLog(szText, false),
     printErr: (szText) => onLog(szText, true),
     zplNet,
@@ -121,7 +123,6 @@ export function startEngine(module: XashModule, listArgs: string[]): void {
   module.callMain(listArgs);
 }
 
-// Encola un comando de consola del motor (zplExecuteCommand en zpl_web.c).
 // Habilita o no el micrófono en el motor (client/sound/voice.c, parche ZPL Web)
 export function setMicAllowed(module: XashModule, bAllowed: boolean): void {
   module.ccall('zplVoiceSetMicAllowed', null, ['number'], [bAllowed ? 1 : 0]);
@@ -144,6 +145,7 @@ export function isInGame(module: XashModule): boolean {
   return module.ccall('zplWebIsInGame', 'number', [], []) === 1;
 }
 
+// Encola un comando de consola del motor (zplExecuteCommand en zpl_web.c)
 export function executeCommand(module: XashModule, szCommand: string): void {
   module.ccall('zplExecuteCommand', null, ['string'], [szCommand]);
 }

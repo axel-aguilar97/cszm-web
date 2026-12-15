@@ -1,7 +1,8 @@
 // Descarga de archivos del juego con caché persistente (Cache Storage).
 // La URL lleva ?v=<hash> del manifest: si el archivo cambia, cambia la clave y se baja de nuevo.
 
-const CACHE_NAME = 'zpl-web-assets-v1';
+const CACHE_PREFIX = 'zpl-web-assets-';
+const CACHE_NAME = `${CACHE_PREFIX}v1`;
 
 export type ProgressCallback = (iLoaded: number, iTotal: number) => void;
 
@@ -17,54 +18,85 @@ export interface PackManifest {
   loose: PackEntry[]; // archivos sueltos, file = '<juego>/<ruta>'
 }
 
-export async function fetchManifest(): Promise<PackManifest> {
-  const response = await fetch('/packs/manifest.json', { cache: 'no-store' });
+// Archivos del motor y del cliente (dist/engine/manifest.json, lo escribe build/build-wasm.sh)
+export interface EngineManifest {
+  files: PackEntry[]; // file = ruta dentro de /engine
+}
+
+async function fetchJson<T>(szUrl: string, szHint: string): Promise<T> {
+  const response = await fetch(szUrl, { cache: 'no-store' });
   if (!response.ok) {
-    throw new Error(`No se encontró /packs/manifest.json (${response.status}). ¿Corriste tools/pack_assets.py?`);
+    throw new Error(`No se encontró ${szUrl} (${response.status}). ${szHint}`);
   }
-  return (await response.json()) as PackManifest;
+  return (await response.json()) as T;
+}
+
+export function fetchManifest(): Promise<PackManifest> {
+  return fetchJson('/packs/manifest.json', '¿Corriste tools/pack_assets.py?');
+}
+
+export function fetchEngineManifest(): Promise<EngineManifest> {
+  return fetchJson('/engine/manifest.json', '¿Corriste build/build-wasm.sh (o su paso "finish")?');
+}
+
+// Borra de la caché todo lo que no esté en listKeepUrls (versiones anteriores de los paquetes y del motor).
+// Sin esto cada reempaquetado dejaba ~200 MB más guardados en el navegador.
+export async function pruneCache(listKeepUrls: string[]): Promise<number> {
+  const setKeep = new Set(listKeepUrls.map((szUrl) => new URL(szUrl, location.href).href));
+  let iDeleted = 0;
+  for (const szName of await caches.keys()) {
+    if (szName !== CACHE_NAME && szName.startsWith(CACHE_PREFIX)) {
+      await caches.delete(szName); // versión anterior del formato de la caché
+    }
+  }
+  const cache = await caches.open(CACHE_NAME);
+  for (const request of await cache.keys()) {
+    if (!setKeep.has(request.url)) {
+      await cache.delete(request);
+      iDeleted++;
+    }
+  }
+  return iDeleted;
 }
 
 // Devuelve los bytes del archivo, desde la caché si ya estaba.
-// bPersistent = false: sin Cache Storage (archivos sin hash en la URL, p. ej. el motor en desarrollo).
-export async function fetchCached(
-  szUrl: string,
-  iExpectedSize: number,
-  onProgress?: ProgressCallback,
-  bPersistent = true,
-): Promise<Uint8Array> {
-  const cache = bPersistent ? await caches.open(CACHE_NAME) : null;
-  const cached = cache ? await cache.match(szUrl) : undefined;
+// La URL tiene que llevar ?v=<hash>: es la clave en la caché.
+export async function fetchCached(szUrl: string, iExpectedSize: number, onProgress?: ProgressCallback): Promise<Uint8Array> {
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(szUrl);
   if (cached) {
     const bufData = new Uint8Array(await cached.arrayBuffer());
     onProgress?.(bufData.byteLength, bufData.byteLength);
     return bufData;
   }
 
-  const response = await fetch(szUrl, bPersistent ? undefined : { cache: 'no-cache' });
+  const response = await fetch(szUrl);
   if (!response.ok || !response.body) {
     throw new Error(`Error descargando ${szUrl}: ${response.status}`);
   }
 
+  // Con el tamaño conocido se escribe directo en un solo buffer (antes: trozos + copia = el doble de memoria)
   const iTotal = Number(response.headers.get('content-length')) || iExpectedSize;
   const reader = response.body.getReader();
-  const listChunks: Uint8Array[] = [];
+  let bufData = new Uint8Array(iTotal);
   let iLoaded = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    listChunks.push(value);
+    if (iLoaded + value.byteLength > bufData.byteLength) {
+      // Más grande de lo anunciado (o sin tamaño): agrandar
+      const bufBigger = new Uint8Array(Math.max(bufData.byteLength * 2, iLoaded + value.byteLength));
+      bufBigger.set(bufData.subarray(0, iLoaded));
+      bufData = bufBigger;
+    }
+    bufData.set(value, iLoaded);
     iLoaded += value.byteLength;
     onProgress?.(iLoaded, iTotal);
   }
-
-  const bufData = new Uint8Array(iLoaded);
-  let iOffset = 0;
-  for (const chunk of listChunks) {
-    bufData.set(chunk, iOffset);
-    iOffset += chunk.byteLength;
+  if (iLoaded !== bufData.byteLength) {
+    bufData = bufData.slice(0, iLoaded);
   }
 
-  await cache?.put(szUrl, new Response(bufData, { headers: { 'content-type': 'application/octet-stream' } }));
+  await cache.put(szUrl, new Response(bufData, { headers: { 'content-type': 'application/octet-stream' } }));
   return bufData;
 }

@@ -3,7 +3,8 @@
 #   /src/engine, /src/client -> clones de trabajo (.work/)
 #   /build                   -> volumen con los directorios intermedios
 #   /dist                    -> salida final (dist/engine en el repo)
-# Uso: build-wasm.sh [engine|client|all]
+# Uso: build-wasm.sh [engine|client|all|finish]
+#   finish: solo recorta cstrike/extras.pk3 y rehace manifest.json (lo hacen también los otros)
 set -euo pipefail
 
 szTarget="${1:-all}"
@@ -37,12 +38,56 @@ buildClient() {
 	cp -r /build/client-install/. /dist/
 }
 
+# cstrike/extras.pk3 de cs16-client trae cosas que el cliente web no usa: mapas y sonidos de entrenamiento,
+# chatter de bots (el servidor no lo tiene: YaPB usa la radio) y addons de servidor. Se reescribe sin eso y
+# comprimido (viene sin comprimir).
+trimClientExtras() {
+	[[ -f /dist/cstrike/extras.pk3 ]] || return 0
+	python3 - /dist/cstrike/extras.pk3 <<'PY'
+import os, sys, zipfile
+szPath = sys.argv[1]
+listDrop = ("maps/tr_", "sound/training/", "sound/radio/bot/", "addons/")
+iBefore = os.path.getsize(szPath)
+with zipfile.ZipFile(szPath) as zipIn, zipfile.ZipFile(szPath + ".tmp", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zipOut:
+	for info in zipIn.infolist():
+		if not info.filename.lower().startswith(listDrop):
+			zipOut.writestr(info.filename, zipIn.read(info))
+os.replace(szPath + ".tmp", szPath)
+print(f"cstrike/extras.pk3: {iBefore / 1048576:.1f} MB -> {os.path.getsize(szPath) / 1048576:.1f} MB")
+PY
+}
+
+# manifest.json: tamaño y hash corto de cada archivo. La página pide /engine/<archivo>?v=<hash> y lo guarda en
+# la caché del navegador; si el archivo cambia, cambia el hash y se baja de nuevo.
+writeManifest() {
+	python3 - /dist <<'PY'
+import hashlib, json, os, sys
+szRoot = sys.argv[1]
+listFiles = []
+for szDir, _, listNames in os.walk(szRoot):
+	for szName in listNames:
+		szPath = os.path.join(szDir, szName)
+		szRel = os.path.relpath(szPath, szRoot).replace(os.sep, "/")
+		if szRel == "manifest.json":
+			continue
+		with open(szPath, "rb") as fileIn:
+			szHash = hashlib.sha256(fileIn.read()).hexdigest()[:12]
+		listFiles.append({"file": szRel, "size": os.path.getsize(szPath), "hash": szHash})
+listFiles.sort(key=lambda entry: entry["file"])
+with open(os.path.join(szRoot, "manifest.json"), "w") as fileOut:
+	json.dump({"files": listFiles}, fileOut, indent=2)
+PY
+}
+
 case "$szTarget" in
 	engine) buildEngine ;;
 	client) buildClient ;;
 	all)    buildEngine; buildClient ;;
-	*) echo "uso: $0 [engine|client|all]" >&2; exit 2 ;;
+	finish) ;;
+	*) echo "uso: $0 [engine|client|all|finish]" >&2; exit 2 ;;
 esac
+trimClientExtras
+writeManifest
 
 echo "== salida =="
 find /dist -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.so' \) -printf '%10s  %P\n' | sort -k2

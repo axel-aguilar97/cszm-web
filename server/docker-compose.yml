@@ -20,6 +20,8 @@ services:
       # Recursos de Valve: solo lectura, nunca dentro de la imagen
       - ../assets/valve:/game/valve:ro
       - ../assets/cstrike:/game/cstrike:ro
+      # Vistable y experiencia de YaPB por mapa: sobreviven a reinicios y a reconstruir la imagen
+      - yapb-train:/var/lib/zpl/yapb-train
     networks: [zplnet]
     # Sin "ports": el 27015/udp NO se publica. Solo el proxy lo alcanza por la red interna.
     # Para depurar con un cliente nativo, descomentar temporalmente:
@@ -51,3 +53,6 @@ services:
 
 networks:
   zplnet: {}
+
+volumes:
+  yapb-train: {}

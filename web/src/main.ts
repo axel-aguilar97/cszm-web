@@ -1,5 +1,5 @@
 import './style.css';
-import { fetchCached, fetchManifest, type PackEntry } from './assetCache';
+import { fetchCached, fetchEngineManifest, fetchManifest, pruneCache, type PackEntry } from './assetCache';
 import {
   BASE_DIR, createEngine, executeCommand, getVoiceStats, isInGame, setMicAllowed, startEngine,
   type GameFile, type XashModule,
@@ -28,15 +28,8 @@ import { initTopBar } from './ui/topbar';
 // El motor necesita una IP:puerto de destino; cualquiera sirve porque el DataChannel lleva todo al proxy.
 const GAME_SERVER_ADDRESS = '10.27.0.1:27015';
 
-// Archivos del motor/cliente (dist/engine). El tamaño solo se usa para la barra si falta content-length.
-const ENGINE_FILES: Array<{ url: string; path: string }> = [
-  { url: '/engine/filesystem_stdio.so', path: `${BASE_DIR}/filesystem_stdio.so` },
-  { url: '/engine/libref_gles3compat.so', path: `${BASE_DIR}/libref_gles3compat.so` },
-  { url: '/engine/valve/extras.pk3', path: `${BASE_DIR}/valve/extras.pk3` },
-  { url: '/engine/cstrike/cl_dlls/client_emscripten_wasm32.so', path: `${BASE_DIR}/cstrike/cl_dlls/client_emscripten_wasm32.so` },
-  { url: '/engine/cstrike/cl_dlls/menu_emscripten_wasm32.so', path: `${BASE_DIR}/cstrike/cl_dlls/menu_emscripten_wasm32.so` },
-  { url: '/engine/cstrike/extras.pk3', path: `${BASE_DIR}/cstrike/extras.pk3` },
-];
+// Archivos del motor (dist/engine/manifest.json) que no van al FS del motor: los carga el navegador
+const ENGINE_LOADER_FILES = ['xash.js', 'xash.wasm'];
 
 // Config que la página escribe en el FS del motor y ejecuta al arrancar: nombre, opciones y conexión
 const STARTUP_CFG = 'zplweb.cfg';
@@ -169,41 +162,59 @@ function buildStartupConfig(szNick: string): string {
   return listLines.join('\n') + '\n';
 }
 
-async function downloadAll(): Promise<GameFile[]> {
-  const manifest = await fetchManifest();
-  const listJobs: Array<{ url: string; path: string; size: number; persistent: boolean }> = [];
+interface Downloads {
+  files: GameFile[];
+  engineVersions: Record<string, string>; // xash.js / xash.wasm -> hash (para ?v=)
+}
 
-  for (const file of ENGINE_FILES) {
-    listJobs.push({ ...file, size: 0, persistent: false });
+async function downloadAll(): Promise<Downloads> {
+  const [manifest, engineManifest] = await Promise.all([fetchManifest(), fetchEngineManifest()]);
+  const listJobs: Array<{ url: string; path: string; size: number }> = [];
+  const engineVersions: Record<string, string> = {};
+
+  for (const entry of engineManifest.files) {
+    if (ENGINE_LOADER_FILES.includes(entry.file)) {
+      engineVersions[entry.file] = entry.hash;
+    } else {
+      listJobs.push({ url: `/engine/${entry.file}?v=${entry.hash}`, path: `${BASE_DIR}/${entry.file}`, size: entry.size });
+    }
   }
   const addPacks = (szGame: string, listPacks: PackEntry[]) => {
     for (const pack of listPacks) {
-      listJobs.push({ url: `/packs/${pack.file}?v=${pack.hash}`, path: `${BASE_DIR}/${szGame}/${pack.file}`, size: pack.size, persistent: true });
+      listJobs.push({ url: `/packs/${pack.file}?v=${pack.hash}`, path: `${BASE_DIR}/${szGame}/${pack.file}`, size: pack.size });
     }
   };
   addPacks('valve', manifest.valve);
   addPacks('cstrike', manifest.cstrike);
   for (const loose of manifest.loose) {
-    listJobs.push({ url: `/packs/${loose.file}?v=${loose.hash}`, path: `${BASE_DIR}/${loose.file}`, size: loose.size, persistent: true });
+    listJobs.push({ url: `/packs/${loose.file}?v=${loose.hash}`, path: `${BASE_DIR}/${loose.file}`, size: loose.size });
   }
 
+  // Todos los tamaños vienen del manifest: lo descargado nunca pasa del total
   const iTotalBytes = listJobs.reduce((iSum, job) => iSum + job.size, 0) || 1;
   const listLoaded = new Array<number>(listJobs.length).fill(0);
   const updateProgress = () => {
-    const iLoaded = listLoaded.reduce((iSum, iValue) => iSum + iValue, 0);
-    g_elProgress.value = Math.min(1, iLoaded / iTotalBytes);
+    const iLoaded = Math.min(iTotalBytes, listLoaded.reduce((iSum, iValue) => iSum + iValue, 0));
+    g_elProgress.value = iLoaded / iTotalBytes;
     setStatus(`Descargando recursos… ${(iLoaded / 1048576).toFixed(1)} / ${(iTotalBytes / 1048576).toFixed(1)} MB`);
   };
 
-  return Promise.all(
+  const listFiles = await Promise.all(
     listJobs.map(async (job, iIndex) => {
       const bufData = await fetchCached(job.url, job.size, (iLoaded) => {
         listLoaded[iIndex] = iLoaded;
         updateProgress();
-      }, job.persistent);
+      });
       return { path: job.path, data: bufData } satisfies GameFile;
     }),
   );
+  // Con todo bajado, lo que quedó de versiones anteriores ya no sirve
+  void pruneCache(listJobs.map((job) => job.url)).then((iDeleted) => {
+    if (iDeleted) {
+      appendLog(`[web] caché: ${iDeleted} archivos de versiones anteriores borrados`, false);
+    }
+  }).catch((error) => appendLog(`[web] caché: no se pudo limpiar: ${getErrorText(error)}`, true));
+  return { files: listFiles, engineVersions };
 }
 
 function buildArgs(): string[] {
@@ -375,14 +386,14 @@ async function startGame(): Promise<void> {
   g_elProgress.hidden = false;
   try {
     setStatus('Descargando recursos…');
-    const listFiles = await downloadAll();
+    const { files: listFiles, engineVersions } = await downloadAll();
 
     setStatus('Conectando con el servidor…');
     g_channel = await openGameChannel('/rtc', (szLine) => appendLog(szLine, false));
     listFiles.push({ path: `${BASE_DIR}/cstrike/${STARTUP_CFG}`, data: new TextEncoder().encode(buildStartupConfig(szNick)) });
 
     setStatus('Iniciando el juego…');
-    g_engine = await createEngine(g_elCanvas, listFiles, appendLog, g_net, onEngineEvent);
+    g_engine = await createEngine(g_elCanvas, listFiles, engineVersions, appendLog, g_net, onEngineEvent);
     const engine = g_engine;
     if (g_bDebug) {
       // depuración desde DevTools: zpl.cmd('status'), zpl.stats(), zpl.frameStats(), zpl.voiceStats()

@@ -50,7 +50,9 @@ COPY --from=engine /out/ /opt/xashds/
 COPY --from=addons /stage/cstrike/ /opt/zpl/overlay/cstrike/
 COPY server/overlay/ /opt/zpl/overlay/
 COPY server/xashds/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh && chown -R xash:xash /opt/xashds /opt/zpl
+# /var/lib/zpl/yapb-train: volumen con lo que YaPB calcula de cada mapa (ver entrypoint.sh)
+RUN chmod +x /entrypoint.sh && mkdir -p /var/lib/zpl/yapb-train \
+	&& chown -R xash:xash /opt/xashds /opt/zpl /var/lib/zpl
 USER xash
 WORKDIR /opt/xashds
 EXPOSE 27015/udp

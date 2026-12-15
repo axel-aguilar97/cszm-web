@@ -180,12 +180,9 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// createSession libera el cupo y el lugar de invitado si falla (ver closeSession)
 	szAnswer, err := createSession(offer.Sdp, r.RemoteAddr, szHttpIp, szAccount)
 	if err != nil {
-		g_iSessionCount.Add(-1)
-		if szAccount == "" {
-			releaseGuest(szHttpIp)
-		}
 		log.Printf("[%s] error de sesión: %v", r.RemoteAddr, err)
 		http.Error(w, "no se pudo crear la sesión", http.StatusInternalServerError)
 		return
@@ -195,9 +192,18 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(signalMessage{Sdp: szAnswer, Type: "answer"})
 }
 
+// Se encarga del cupo (g_iSessionCount) y del lugar de invitado ya tomados: los libera una sola vez al cerrarse,
+// también si falla la negociación. pc.Close() dispara OnConnectionStateChange(Closed): todo pasa por closeSession.
 func createSession(szOfferSdp, szRemote, szHttpIp, szAccount string) (string, error) {
+	releaseSlot := func() {
+		g_iSessionCount.Add(-1)
+		if szAccount == "" {
+			releaseGuest(szHttpIp)
+		}
+	}
 	pc, err := g_api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
+		releaseSlot()
 		return "", err
 	}
 
@@ -205,8 +211,13 @@ func createSession(szOfferSdp, szRemote, szHttpIp, szAccount string) (string, er
 	var udpConn *net.UDPConn
 	var udpMutex sync.Mutex
 	var bufRealIp []byte // paquete "zplrealip" ya armado (nil si no hay secreto)
+	// Sesión de la cuenta en g_accountSessions: se registra recién al negociar bien (una oferta inválida no debe
+	// cerrar la partida que la cuenta ya tiene abierta). 0 = sin registrar.
+	var iAccountSessionId atomic.Uint64
+	var bClosed atomic.Bool
 	closeSession := func(szReason string) {
 		closeOnce.Do(func() {
+			bClosed.Store(true)
 			udpMutex.Lock()
 			if udpConn != nil {
 				if g_szProxySecret != "" {
@@ -216,24 +227,16 @@ func createSession(szOfferSdp, szRemote, szHttpIp, szAccount string) (string, er
 			}
 			udpMutex.Unlock()
 			pc.Close()
-			g_iSessionCount.Add(-1)
+			releaseSlot()
+			if iId := iAccountSessionId.Load(); iId != 0 {
+				unregisterAccountSession(szAccount, iId)
+			}
 			log.Printf("[%s] sesión cerrada: %s (activas: %d)", szRemote, szReason, g_iSessionCount.Load())
 		})
 	}
-	if szAccount != "" {
-		iSessionId := registerAccountSession(szAccount, closeSession)
-		closeGame := closeSession
-		closeSession = func(szReason string) {
-			closeGame(szReason)
-			unregisterAccountSession(szAccount, iSessionId)
-		}
-	} else {
-		closeGame := closeSession
-		var releaseOnce sync.Once
-		closeSession = func(szReason string) {
-			closeGame(szReason)
-			releaseOnce.Do(func() { releaseGuest(szHttpIp) })
-		}
+	fail := func(err error) (string, error) {
+		closeSession("negociación fallida")
+		return "", err
 	}
 
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
@@ -294,20 +297,26 @@ func createSession(szOfferSdp, szRemote, szHttpIp, szAccount string) (string, er
 	})
 
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: szOfferSdp}); err != nil {
-		pc.Close()
-		return "", err
+		return fail(err)
 	}
 	answer, err := pc.CreateAnswer(nil)
 	if err != nil {
-		pc.Close()
-		return "", err
+		return fail(err)
 	}
 	gatherComplete := webrtc.GatheringCompletePromise(pc)
 	if err := pc.SetLocalDescription(answer); err != nil {
-		pc.Close()
-		return "", err
+		return fail(err)
 	}
 	<-gatherComplete
+
+	if szAccount != "" {
+		// Una cuenta juega en una sola pestaña: la sesión nueva cierra la anterior
+		iAccountSessionId.Store(registerAccountSession(szAccount, closeSession))
+		if bClosed.Load() {
+			// Se cerró mientras se registraba: no dejarla en el mapa
+			unregisterAccountSession(szAccount, iAccountSessionId.Load())
+		}
+	}
 
 	// Si el navegador nunca conecta, liberar el cupo
 	time.AfterFunc(30*time.Second, func() {
@@ -361,7 +370,7 @@ func buildOutOfBand(szCommand string) []byte {
 	return append(append([]byte{}, g_bufOutOfBand...), szCommand+"\n"...)
 }
 
-// Una cuenta juega en una sola pestaña: la sesión nueva cierra la anterior (que el servidor desconecta con zpldrop)
+// Invitados: false si la IP ya tiene g_iMaxGuestsPerIp partidas abiertas
 func acquireGuest(szIp string) bool {
 	g_guestMutex.Lock()
 	defer g_guestMutex.Unlock()
@@ -382,6 +391,7 @@ func releaseGuest(szIp string) {
 	g_guestsByIp[szIp]--
 }
 
+// Una cuenta juega en una sola pestaña: la sesión nueva cierra la anterior (que el servidor desconecta con zpldrop)
 func registerAccountSession(szAccount string, closeSession func(string)) uint64 {
 	iSessionId := g_iNextSessionId.Add(1)
 

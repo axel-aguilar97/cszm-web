@@ -260,10 +260,10 @@ Algunas variables de render ya tienen `FCVAR_CHEAT` (`r_fullbright`, `r_drawenti
 | `m_filter` → `look_filter` (punto 8 de §1) | Hecho |
 | Aviso de render por software y `powerPreference` (§3) | Hecho; falta ver el aviso con la aceleración apagada |
 | Opciones nuevas (tabla B de §4) | Hecho en parte (✅); quedan HUD, mira personalizada y efectos menores |
-| Ruido de `config.cfg` (punto 9 de §1) | Pendiente |
-| Vistable de YaPB persistente (punto 9b de §1) | Pendiente |
+| Ruido de `config.cfg` (punto 9 de §1) | Hecho: `tools/pack_assets.py` filtra los comandos que Xash3D no tiene |
+| Vistable de YaPB persistente (punto 9b de §1) | Hecho: volumen `yapb-train` (ver `docs/s3_optimizaciones.md`) |
 | Pruebas en Edge, Firefox, PC modesta y notebook de 60 Hz | Pendiente (necesita esas máquinas y navegadores) |
-| Probar a mano que `~` no abre la consola sin `?dev` | Pendiente |
+| Probar a mano que `~` no abre la consola sin `?dev` | Hecho (probado por el usuario) |
 
 ## Fuentes externas
 
