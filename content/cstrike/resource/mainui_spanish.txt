@@ -1,4 +1,4 @@
-// ZPL Web: traducción al español del menú (mainui). Archivo propio, no de Valve.
+// cszm-web: traducción al español del menú (mainui). Archivo propio, no de Valve.
 // Se carga encima del inglés con -language spanish (ui_language): lo que falta queda en inglés.
 // Formato: "texto original" "traducción". Respetar %s, %d, %i, \n y los códigos de color ^1 ^7.
 "lang"

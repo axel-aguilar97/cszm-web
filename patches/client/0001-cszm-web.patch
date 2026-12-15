@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index f1b7a31..9159c7e 100644
+index f1b7a31..f34061b 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -34,7 +34,8 @@ if(VITA)
@@ -7,20 +7,20 @@ index f1b7a31..9159c7e 100644
  endif()
  
 -if(NOT WIN32 AND NOT APPLE AND NOT VITA)
-+# ZPL Web: los side modules de Emscripten resuelven símbolos contra el motor al cargarse
++# cszm-web: los side modules de Emscripten resuelven símbolos contra el motor al cargarse
 +if(NOT WIN32 AND NOT APPLE AND NOT VITA AND NOT EMSCRIPTEN)
  	add_link_options(-Wl,--no-undefined)
  endif()
  
 diff --git a/cl_dll/ammo.cpp b/cl_dll/ammo.cpp
-index 0dd4503..d841867 100644
+index 0dd4503..7b2eabe 100644
 --- a/cl_dll/ammo.cpp
 +++ b/cl_dll/ammo.cpp
 @@ -34,6 +34,7 @@
  #include "draw_util.h"
  #include "triangleapi.h"
  #include "weapontype.h"
-+#include "hud/zpl_web_ui.h" // ZPL Web
++#include "hud/cszm_web_ui.h" // cszm-web
  
  #ifndef M_PI
  #define M_PI		3.14159265358979323846	// matches value in gcc v2 math.h
@@ -29,22 +29,22 @@ index 0dd4503..d841867 100644
  		return 1;
  
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: lista de armas, recogidas y balas van en la página (la mira queda en el motor)
-+	if( zplUiEnabled() )
++	// cszm-web: lista de armas, recogidas y balas van en la página (la mira queda en el motor)
++	if( cszmUiEnabled() )
 +		return 1;
 +#endif
  	// Draw Weapon Menu
  	DrawWList(flTime);
  
 diff --git a/cl_dll/ammohistory.cpp b/cl_dll/ammohistory.cpp
-index a92fd1c..cf8268a 100644
+index a92fd1c..3d816d0 100644
 --- a/cl_dll/ammohistory.cpp
 +++ b/cl_dll/ammohistory.cpp
 @@ -26,6 +26,7 @@
  
  #include "ammohistory.h"
  #include "draw_util.h"
-+#include "hud/zpl_web_ui.h" // ZPL Web
++#include "hud/cszm_web_ui.h" // cszm-web
  
  HistoryResource gHR;
  
@@ -53,7 +53,7 @@ index a92fd1c..cf8268a 100644
  	freeslot->iId = iId;
  	freeslot->iCount = iCount;
 +#if defined( __EMSCRIPTEN__ )
-+	zplUiPickup( iType, iId, NULL, iCount ); // ZPL Web
++	cszmUiPickup( iType, iId, NULL, iCount ); // cszm-web
 +#endif
  	freeslot->DisplayTime = gHUD.m_flTime + HISTORY_DRAW_TIME;
  }
@@ -63,20 +63,20 @@ index a92fd1c..cf8268a 100644
  	freeslot->type = iType;
  	freeslot->iCount = iCount;
 +#if defined( __EMSCRIPTEN__ )
-+	zplUiPickup( iType, 0, szName, iCount ); // ZPL Web
++	cszmUiPickup( iType, 0, szName, iCount ); // cszm-web
 +#endif
  
  	HISTORY_DRAW_TIME = gHUD.m_Ammo.m_pHud_DrawHistory_Time->value;
  	freeslot->DisplayTime = gHUD.m_flTime + HISTORY_DRAW_TIME;
 diff --git a/cl_dll/battery.cpp b/cl_dll/battery.cpp
-index 71f79ee..1336379 100644
+index 71f79ee..87ed4ea 100644
 --- a/cl_dll/battery.cpp
 +++ b/cl_dll/battery.cpp
 @@ -22,6 +22,7 @@
  #include "parsemsg.h"
  #include "cl_util.h"
  #include "draw_util.h"
-+#include "hud/zpl_web_ui.h" // ZPL Web
++#include "hud/cszm_web_ui.h" // cszm-web
  
  int CHudBattery::Init( void )
  {
@@ -85,22 +85,22 @@ index 71f79ee..1336379 100644
  int CHudBattery::Draw( float flTime )
  {
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: el chaleco va en el HUD de la página
-+	if( zplUiEnabled() )
++	// cszm-web: el chaleco va en el HUD de la página
++	if( cszmUiEnabled() )
 +		return 1;
 +#endif
  	if( gHUD.m_iHideHUDDisplay & HIDEHUD_HEALTH )
  		return 1;
  
 diff --git a/cl_dll/death.cpp b/cl_dll/death.cpp
-index 4a47e75..fe4fd20 100644
+index 4a47e75..70b24cc 100644
 --- a/cl_dll/death.cpp
 +++ b/cl_dll/death.cpp
 @@ -23,6 +23,7 @@
  #include <stdio.h>
  #include "draw_util.h"
  #include "strl.h"
-+#include "hud/zpl_web_ui.h" // ZPL Web
++#include "hud/cszm_web_ui.h" // cszm-web
  
  float color[3];
  
@@ -109,8 +109,8 @@ index 4a47e75..fe4fd20 100644
  int CHudDeathNotice :: Draw( float flTime )
  {
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: los avisos de muerte los dibuja la página
-+	if( zplUiEnabled() )
++	// cszm-web: los avisos de muerte los dibuja la página
++	if( cszmUiEnabled() )
 +		return 1;
 +#endif
  	int x, y, r, g, b, i;
@@ -121,21 +121,21 @@ index 4a47e75..fe4fd20 100644
  	rgDeathNoticeList[i].flDisplayTime = gHUD.m_flTime + hud_deathnotice_time->value;
  
 +#if defined( __EMSCRIPTEN__ )
-+	zplUiDeath( killer, victim, headshot != 0, killedwith + 2, hud_deathnotice_time->value ); // ZPL Web
++	cszmUiDeath( killer, victim, headshot != 0, killedwith + 2, hud_deathnotice_time->value ); // cszm-web
 +#endif
 +
  	// Play kill sound
  	if ((killer_this_player || g_iUser2 == killer) &&
  		!rgDeathNoticeList[i].bNonPlayerKill &&
 diff --git a/cl_dll/health.cpp b/cl_dll/health.cpp
-index 117e099..cbd666d 100644
+index 117e099..3fe0177 100644
 --- a/cl_dll/health.cpp
 +++ b/cl_dll/health.cpp
 @@ -33,6 +33,7 @@
  
  #include "ev_hldm.h"
  #include "com_weapons.h"
-+#include "hud/zpl_web_ui.h" // ZPL Web
++#include "hud/cszm_web_ui.h" // cszm-web
  
  #define PAIN_NAME "sprites/%d_pain.spr"
  #define DAMAGE_NAME "sprites/%d_dmg.spr"
@@ -144,22 +144,22 @@ index 117e099..cbd666d 100644
  void CHudHealth::DrawHealthBar( float flTime )
  {
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: la vida va en el HUD de la página
-+	if( zplUiEnabled() )
++	// cszm-web: la vida va en el HUD de la página
++	if( cszmUiEnabled() )
 +		return;
 +#endif
  	int r, g, b;
  	int a = 0, x, y;
  	int HealthWidth;
 diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
-index 9ae956c..fb8ab80 100644
+index 9ae956c..bf02b81 100644
 --- a/cl_dll/hud.cpp
 +++ b/cl_dll/hud.cpp
 @@ -21,6 +21,7 @@
  #include <new>
  
  #include "hud.h"
-+#include "hud/zpl_web_ui.h" // ZPL Web
++#include "hud/cszm_web_ui.h" // cszm-web
  #include "cl_util.h"
  #include <string.h>
  #include <stdio.h>
@@ -168,20 +168,20 @@ index 9ae956c..fb8ab80 100644
  	m_TextMessage.Init();
  	m_MOTD.Init();
 +#if defined( __EMSCRIPTEN__ )
-+	zplUiInit(); // ZPL Web: capa de UI de la página
++	cszmUiInit(); // cszm-web: capa de UI de la página
 +#endif
  
  	// all things that have own background and must be drawn last
  	m_ProgressBar.Init();
 diff --git a/cl_dll/hud.h b/cl_dll/hud.h
-index 0047462..3705138 100644
+index 0047462..190205d 100644
 --- a/cl_dll/hud.h
 +++ b/cl_dll/hud.h
 @@ -212,6 +212,8 @@ public:
  	CHudUserCmd(Rebuy);
  	CHudUserCmd(Autobuy);
  
-+	WEAPON *GetWeapon( void ) const { return m_pWeapon; } // ZPL Web: HUD de la página
++	WEAPON *GetWeapon( void ) const { return m_pWeapon; } // cszm-web: HUD de la página
 +
  private:
  	float m_fFade;
@@ -192,7 +192,7 @@ index 0047462..3705138 100644
  	cvar_t *hud_centerid;
 +
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: partes de la línea 0 para la página (relación %c, jugador %p, número %i; -1 = sin número)
++	// cszm-web: partes de la línea 0 para la página (relación %c, jugador %p, número %i; -1 = sin número)
 +	int m_iAimRelation;
 +	int m_iAimPlayer;
 +	int m_iAimNumber;
@@ -204,7 +204,7 @@ index 0047462..3705138 100644
  	CHudMsgFunc(Battery);
  	CHudMsgFunc(ArmorType);
  	
-+	// ZPL Web: HUD de la página
++	// cszm-web: HUD de la página
 +	int GetArmor( void ) const { return m_iBat; }
 +	bool HasHelmet( void ) const { return m_enArmorType == VestHelm; }
 +
@@ -215,7 +215,7 @@ index 0047462..3705138 100644
  	//could use a friend declaration instead...
  	void EnableIcon( const char *pszIconName, unsigned char red, unsigned char green, unsigned char blue );
  	void DisableIcon( const char *pszIconName );
-+	bool HasIcon( const char *pszIconName ) const; // ZPL Web: "buyzone" para abrir la compra al instante
++	bool HasIcon( const char *pszIconName ) const; // cszm-web: "buyzone" para abrir la compra al instante
  
  	friend class CHudScoreboard;
  
@@ -223,8 +223,8 @@ index 0047462..3705138 100644
  	int Draw( float flTime );
  	CHudMsgFunc(Money);
  	CHudMsgFunc(BlinkAcct);
-+	int GetMoney( void ) const { return m_iMoneyCount; } // ZPL Web: menú de compra de la página
-+	bool IsBlinking( void ) const { return m_iBlinkAmt > 0; } // ZPL Web: "no alcanza el dinero"
++	int GetMoney( void ) const { return m_iMoneyCount; } // cszm-web: menú de compra de la página
++	bool IsBlinking( void ) const { return m_iBlinkAmt > 0; } // cszm-web: "no alcanza el dinero"
  
  private:
  	int m_iMoneyCount;
@@ -232,20 +232,20 @@ index 0047462..3705138 100644
  	CHudMsgFunc(ShowTimer);
  
  	int m_right;
-+	// ZPL Web: barra superior de la página
++	// cszm-web: barra superior de la página
 +	int GetSecondsLeft( float flNow ) const { int iLeft = (int)( m_iTime + m_fStartTime - flNow ); return iLeft > 0 ? iLeft : 0; }
  private:
  	int m_HUD_timer;
  	int m_iTime;
 diff --git a/cl_dll/hud/MOTD.cpp b/cl_dll/hud/MOTD.cpp
-index 83208f5..7f0bf70 100644
+index 83208f5..043e327 100644
 --- a/cl_dll/hud/MOTD.cpp
 +++ b/cl_dll/hud/MOTD.cpp
 @@ -27,6 +27,7 @@
  #include <stdio.h>
  #include "draw_util.h"
  #include "build.h"
-+#include "zpl_web_ui.h" // ZPL Web
++#include "cszm_web_ui.h" // cszm-web
  
  #if XASH_WIN32 == 1 || XASH_PSVITA == 1
  #define strcasestr strstr
@@ -254,13 +254,13 @@ index 83208f5..7f0bf70 100644
  	m_szMOTD.Append( reader.ReadString() );
  
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: el MOTD lo muestra la página en un modal (texto, HTML en un iframe aislado o URL), así que no se
++	// cszm-web: el MOTD lo muestra la página en un modal (texto, HTML en un iframe aislado o URL), así que no se
 +	// descarta el HTML ni se dibuja. El título es el último ServerName: show_motd de AMXX lo manda justo antes.
-+	if( zplUiEnabled() )
++	if( cszmUiEnabled() )
 +	{
 +		if( is_finished )
 +		{
-+			zplUiMotd( gHUD.m_szServerName, m_szMOTD.String() );
++			cszmUiMotd( gHUD.m_szServerName, m_szMOTD.String() );
 +			Reset();
 +		}
 +		return 1;
@@ -270,176 +270,14 @@ index 83208f5..7f0bf70 100644
  	// we still don't support html tags in motd :(
  	if( strcasestr( m_szMOTD.String(), "<!DOCTYPE HTML>" ) )
  	{
-diff --git a/cl_dll/hud/money.cpp b/cl_dll/hud/money.cpp
-index 7d0ec80..33c1a8f 100644
---- a/cl_dll/hud/money.cpp
-+++ b/cl_dll/hud/money.cpp
-@@ -38,6 +38,7 @@ version.
- #include <string.h>
- #include "vgui_parser.h"
- #include "draw_util.h"
-+#include "zpl_web_ui.h" // ZPL Web
- 
- // Taken from MAX_MONEY_THRESHOLD in ReGameDLL's regamedll/dlls/gamerules.h
- constexpr int MAX_HUD_MONEY = 999999;
-@@ -63,6 +64,11 @@ int CHudMoney::VidInit()
- 
- int CHudMoney::Draw(float flTime)
- {
-+#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: el dinero va en el HUD de la página
-+	if( zplUiEnabled() )
-+		return 1;
-+#endif
- 	if( gHUD.m_iHideHUDDisplay & ( HIDEHUD_MONEY | HIDEHUD_ALL ) )
- 		return 1;
- 
-diff --git a/cl_dll/hud/radar.cpp b/cl_dll/hud/radar.cpp
-index cb15a19..93b11f8 100644
---- a/cl_dll/hud/radar.cpp
-+++ b/cl_dll/hud/radar.cpp
-@@ -33,6 +33,7 @@ version.
- #include "draw_util.h"
- #include "triangleapi.h"
- #include "vgui_parser.h"
-+#include "zpl_web_ui.h"
- #ifndef M_PI
- #define M_PI		3.14159265358979323846	// matches value in gcc v2 math.h
- #endif
-@@ -280,6 +281,11 @@ void CHudRadar::DrawZAxis( Vector pos, int r, int g, int b, int a )
- 
- int CHudRadar::Draw(float flTime)
- {
-+#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: sin radar (los mods de la web no lo usan). zpl_webui 0 lo vuelve a mostrar.
-+	if( zplUiEnabled() )
-+		return 1;
-+#endif
- 	if ( (gHUD.m_iHideHUDDisplay & HIDEHUD_HEALTH) ||
- 		 gEngfuncs.IsSpectateOnly() ||
- 		 !(gHUD.m_iWeaponBits & (1<<(WEAPON_SUIT))) ||
-diff --git a/cl_dll/hud/scoreboard.cpp b/cl_dll/hud/scoreboard.cpp
-index 598f8ea..66890b9 100644
---- a/cl_dll/hud/scoreboard.cpp
-+++ b/cl_dll/hud/scoreboard.cpp
-@@ -29,6 +29,7 @@
- #include "draw_util.h"
- #include "vgui_parser.h"
- #include "eventscripts.h"
-+#include "zpl_web_ui.h" // ZPL Web
- 
- hud_player_info_t   g_PlayerInfoList[MAX_PLAYERS+1]; // player info from the engine
- extra_player_info_t	g_PlayerExtraInfo[MAX_PLAYERS+1]; // additional player info sent directly to the client dll
-@@ -211,6 +212,14 @@ bool CHudScoreboard :: ShouldDrawScoreboard() const
- 
- int CHudScoreboard :: Draw( float flTime )
- {
-+#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: el scoreboard lo dibuja la página (mismas reglas: Tab, intermedio, al morir)
-+	if( zplUiEnabled() )
-+	{
-+		zplUiScoreboard( ShouldDrawScoreboard() );
-+		return 1;
-+	}
-+#endif
- 	if( !ShouldDrawScoreboard( ))
- 		return 1;
- 
-diff --git a/cl_dll/hud/spectator_gui.cpp b/cl_dll/hud/spectator_gui.cpp
-index 991ebdd..35909d1 100644
---- a/cl_dll/hud/spectator_gui.cpp
-+++ b/cl_dll/hud/spectator_gui.cpp
-@@ -36,6 +36,7 @@ version.
- #include "vgui_parser.h"
- #include "triangleapi.h"
- #include "draw_util.h"
-+#include "zpl_web_ui.h" // ZPL Web
- 
- /*
-  * We will draw all elements inside a box. It's size 16x10.
-@@ -174,6 +175,19 @@ int CHudSpectatorGui::Draw( float flTime )
- 		return 1;
- 	}
- 
-+#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: sin barras ni menú de CTRL; nombre, vida, puntaje y tiempo van en la página
-+	if( zplUiEnabled() )
-+	{
-+		if( m_menuFlags & ROOT_MENU )
-+		{
-+			UserCmd_ToggleSpectatorMenu();
-+			m_menuFlags = 0;
-+		}
-+		return 1;
-+	}
-+#endif
-+
- 	// function name says it
- 	CalcAllNeededData( );
- 
-diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
-index 1b3e5c7..cca4493 100644
---- a/cl_dll/hud/timer.cpp
-+++ b/cl_dll/hud/timer.cpp
-@@ -36,6 +36,7 @@ version.
- #include "vgui_parser.h"
- #include <string.h>
- #include "draw_util.h"
-+#include "zpl_web_ui.h" // ZPL Web
- 
- int CHudTimer::Init()
- {
-@@ -55,6 +56,11 @@ int CHudTimer::VidInit()
- 
- int CHudTimer::Draw( float fTime )
- {
-+#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: el tiempo de ronda va en la barra superior de la página
-+	if( zplUiEnabled() )
-+		return 1;
-+#endif
- 	if( gHUD.m_iHideHUDDisplay & ( HIDEHUD_TIMER | HIDEHUD_ALL ) )
- 		return 1;
- 
-@@ -162,6 +168,10 @@ void CHudProgressBar::Reset( void )
- 
- int CHudProgressBar::Draw( float flTime )
- {
-+#if defined( __EMSCRIPTEN__ )
-+	if( zplUiEnabled() ) // ZPL Web: la página dibuja la barra
-+		return 1;
-+#endif
- 	// allow only 0.0..1.0
- 	if( (m_fPercent < 0.0f) || (m_fPercent > 1.0f) )
- 	{
-@@ -208,6 +218,9 @@ int CHudProgressBar::MsgFunc_BarTime(const char *pszName, int iSize, void *pbuf)
- 
- 	m_fStartTime = gHUD.m_flTime;
- 
-+	#if defined( __EMSCRIPTEN__ )
-+	zplUiBar( m_iDuration, 0.0f );
-+#endif
- 	m_iFlags = HUD_DRAW;
- 	return 1;
- }
-@@ -221,6 +234,9 @@ int CHudProgressBar::MsgFunc_BarTime2(const char *pszName, int iSize, void *pbuf
- 
- 	m_fStartTime = gHUD.m_flTime;
- 
-+	#if defined( __EMSCRIPTEN__ )
-+	zplUiBar( m_iDuration, m_iDuration > 0 ? m_fPercent / m_iDuration : 0.0f );
-+#endif
- 	m_iFlags = HUD_DRAW;
- 	return 1;
- }
-diff --git a/cl_dll/hud/zpl_web_ui.cpp b/cl_dll/hud/zpl_web_ui.cpp
+diff --git a/cl_dll/hud/cszm_web_ui.cpp b/cl_dll/hud/cszm_web_ui.cpp
 new file mode 100644
-index 0000000..2094870
+index 0000000..c20ab84
 --- /dev/null
-+++ b/cl_dll/hud/zpl_web_ui.cpp
++++ b/cl_dll/hud/cszm_web_ui.cpp
 @@ -0,0 +1,686 @@
 +/*
-+zpl_web_ui.cpp - ZPL Web: capa de UI de la página (ver zpl_web_ui.h)
++cszm_web_ui.cpp - cszm-web: capa de UI de la página (ver cszm_web_ui.h)
 +*/
 +#if defined( __EMSCRIPTEN__ )
 +
@@ -453,32 +291,32 @@ index 0000000..2094870
 +#include "parsemsg.h"
 +#include "ammohistory.h"
 +#include "cdll_dll.h"
-+#include "zpl_web_ui.h"
++#include "cszm_web_ui.h"
 +
-+static cvar_t *g_pZplWebUi = nullptr;
++static cvar_t *g_pCszmWebUi = nullptr;
 +
-+// Mismo canal que los eventos del motor (zpl_web.c): Module.zplOnEvent( nombre, texto )
-+EM_JS(void, zplUiJsEvent, (const char *szType, const char *szJson), {
-+	const onEvent = Module.zplOnEvent;
++// Mismo canal que los eventos del motor (cszm_web.c): Module.cszmOnEvent( nombre, texto )
++EM_JS(void, cszmUiJsEvent, (const char *szType, const char *szJson), {
++	const onEvent = Module.cszmOnEvent;
 +	if( !onEvent )
 +		return;
 +	try {
 +		onEvent( "ui", UTF8ToString( szType ) + "\t" + UTF8ToString( szJson ));
 +	} catch( error ) {
-+		err( "zplOnEvent(ui): " + error );
++		err( "cszmOnEvent(ui): " + error );
 +	}
 +});
 +
-+// --- Canal del servidor: mensaje de usuario "ZplUi" (registrado desde AMXX, ver plugins/include/zpl_web_ui.inc)
++// --- Canal del servidor: mensaje de usuario "CszmUi" (registrado desde AMXX, ver plugins/include/cszm_web_ui.inc)
 +// Formato de cada mensaje (tope de 192 bytes):  byte secuencia | byte banderas (1 primero, 2 último) | string trozo
 +// El primer trozo empieza con "<tipo>\t". Al llegar el último se manda a la página como evento "srv.<tipo>".
 +// Los mensajes van por el canal confiable, en orden: alcanza con un solo acumulador.
 +
-+#define ZPL_UI_SERVER_MAX 16384
-+#define ZPL_UI_FLAG_FIRST 1
-+#define ZPL_UI_FLAG_LAST 2
++#define CSZM_UI_SERVER_MAX 16384
++#define CSZM_UI_FLAG_FIRST 1
++#define CSZM_UI_FLAG_LAST 2
 +
-+static char g_szServerBuffer[ZPL_UI_SERVER_MAX];
++static char g_szServerBuffer[CSZM_UI_SERVER_MAX];
 +static int g_iServerLength = -1; // -1: esperando un primer trozo
 +static int g_iServerSequence = 0;
 +
@@ -495,14 +333,14 @@ index 0000000..2094870
 +	return true;
 +}
 +
-+static int __MsgFunc_ZplUi( const char *pszName, int iSize, void *pbuf )
++static int __MsgFunc_CszmUi( const char *pszName, int iSize, void *pbuf )
 +{
 +	BufferReader reader( pszName, pbuf, iSize );
 +	int iSequence = reader.ReadByte();
 +	int iFlags = reader.ReadByte();
 +	const char *szChunk = reader.ReadString();
 +
-+	if( iFlags & ZPL_UI_FLAG_FIRST )
++	if( iFlags & CSZM_UI_FLAG_FIRST )
 +	{
 +		g_iServerLength = 0;
 +		g_iServerSequence = iSequence;
@@ -514,9 +352,9 @@ index 0000000..2094870
 +	}
 +
 +	int iChunk = (int)strlen( szChunk );
-+	if( g_iServerLength + iChunk >= ZPL_UI_SERVER_MAX )
++	if( g_iServerLength + iChunk >= CSZM_UI_SERVER_MAX )
 +	{
-+		gEngfuncs.Con_Printf( "ZplUi: mensaje del servidor demasiado largo (más de %d bytes), descartado\n", ZPL_UI_SERVER_MAX );
++		gEngfuncs.Con_Printf( "CszmUi: mensaje del servidor demasiado largo (más de %d bytes), descartado\n", CSZM_UI_SERVER_MAX );
 +		g_iServerLength = -1;
 +		return 1;
 +	}
@@ -524,44 +362,44 @@ index 0000000..2094870
 +	g_iServerLength += iChunk;
 +	g_szServerBuffer[g_iServerLength] = '\0';
 +
-+	if( !( iFlags & ZPL_UI_FLAG_LAST ))
++	if( !( iFlags & CSZM_UI_FLAG_LAST ))
 +		return 1;
 +
 +	g_iServerLength = -1;
 +	char *szTab = strchr( g_szServerBuffer, '\t' );
 +	if( !szTab || !isValidServerType( g_szServerBuffer, (int)( szTab - g_szServerBuffer )))
 +	{
-+		gEngfuncs.Con_Printf( "ZplUi: mensaje del servidor sin tipo válido, descartado\n" );
++		gEngfuncs.Con_Printf( "CszmUi: mensaje del servidor sin tipo válido, descartado\n" );
 +		return 1;
 +	}
 +	*szTab = '\0';
 +	char szType[48];
 +	snprintf( szType, sizeof( szType ), "srv.%s", g_szServerBuffer );
-+	zplUiSend( szType, szTab + 1 );
++	cszmUiSend( szType, szTab + 1 );
 +	return 1;
 +}
 +
-+void zplUiInit( void )
++void cszmUiInit( void )
 +{
-+	g_pZplWebUi = CVAR_CREATE( "zpl_webui", "1", 0 );
-+	gEngfuncs.pfnHookUserMsg( "ZplUi", __MsgFunc_ZplUi );
++	g_pCszmWebUi = CVAR_CREATE( "cszm_webui", "1", 0 );
++	gEngfuncs.pfnHookUserMsg( "CszmUi", __MsgFunc_CszmUi );
 +
 +	char szJson[64];
-+	snprintf( szJson, sizeof( szJson ), "{\"version\":%d}", ZPL_UI_VERSION );
-+	zplUiSend( "ready", szJson );
++	snprintf( szJson, sizeof( szJson ), "{\"version\":%d}", CSZM_UI_VERSION );
++	cszmUiSend( "ready", szJson );
 +}
 +
-+bool zplUiEnabled( void )
++bool cszmUiEnabled( void )
 +{
-+	return g_pZplWebUi && g_pZplWebUi->value != 0.0f;
++	return g_pCszmWebUi && g_pCszmWebUi->value != 0.0f;
 +}
 +
-+void zplUiSend( const char *szType, const char *szJson )
++void cszmUiSend( const char *szType, const char *szJson )
 +{
-+	zplUiJsEvent( szType, szJson && szJson[0] ? szJson : "{}" );
++	cszmUiJsEvent( szType, szJson && szJson[0] ? szJson : "{}" );
 +}
 +
-+int zplUiJsonString( const char *szText, char *szOut, int iOutSize )
++int cszmUiJsonString( const char *szText, char *szOut, int iOutSize )
 +{
 +	int iLength = 0;
 +
@@ -655,11 +493,11 @@ index 0000000..2094870
 +	return 0;
 +}
 +
-+bool zplUiShowMenu( int iMenuType, bool bCanCancel, bool bCanSpectate, bool bHasVip )
++bool cszmUiShowMenu( int iMenuType, bool bCanCancel, bool bCanSpectate, bool bHasVip )
 +{
 +	const char *szCategory;
 +	const char *szMenu = getMenuName( iMenuType, &szCategory );
-+	if( !szMenu || !zplUiEnabled() )
++	if( !szMenu || !cszmUiEnabled() )
 +		return false;
 +
 +	// Jugadores por equipo
@@ -682,7 +520,7 @@ index 0000000..2094870
 +		iTeam = TEAM_CT;
 +
 +	char szServer[160];
-+	zplUiJsonString( gHUD.m_szServerName, szServer, sizeof( szServer ));
++	cszmUiJsonString( gHUD.m_szServerName, szServer, sizeof( szServer ));
 +
 +	char szJson[512];
 +	snprintf( szJson, sizeof( szJson ),
@@ -691,20 +529,20 @@ index 0000000..2094870
 +		szMenu, szCategory, iTeam, bCanCancel ? "true" : "false", bCanSpectate ? "true" : "false", bHasVip ? "true" : "false",
 +		gHUD.GetGameType() == GAME_CZERO ? "true" : "false", gHUD.m_Money.GetMoney(),
 +		iPlayersT, iPlayersCT, getTeamScore( "TERRORIST" ), getTeamScore( "CT" ), szServer );
-+	zplUiSend( "menu.open", szJson );
++	cszmUiSend( "menu.open", szJson );
 +	return true;
 +}
 +
-+void zplUiCloseMenu( const char *szMenu )
++void cszmUiCloseMenu( const char *szMenu )
 +{
 +	char szJson[64];
 +	snprintf( szJson, sizeof( szJson ), "{\"menu\":\"%s\"}", szMenu );
-+	zplUiSend( "menu.close", szJson );
++	cszmUiSend( "menu.close", szJson );
 +}
 +
 +// --- Estado de partida: jugadores, puntaje y tiempo de ronda (barra superior y scoreboard de la página)
 +
-+#define ZPL_UI_THINK_INTERVAL 0.25f
++#define CSZM_UI_THINK_INTERVAL 0.25f
 +
 +static float g_flNextThink = 0.0f;
 +static bool g_bWasEnabled = false;
@@ -747,7 +585,7 @@ index 0000000..2094870
 +
 +		const extra_player_info_t *pExtra = &g_PlayerExtraInfo[i];
 +		char szName[160];
-+		zplUiJsonString( pInfo->name, szName, sizeof( szName ));
++		cszmUiJsonString( pInfo->name, szName, sizeof( szName ));
 +
 +		char szEntry[384];
 +		int iEntry = snprintf( szEntry, sizeof( szEntry ),
@@ -768,7 +606,7 @@ index 0000000..2094870
 +	if( strcmp( szJson, g_szLastPlayers ))
 +	{
 +		strcpy( g_szLastPlayers, szJson );
-+		zplUiSend( "players", szJson );
++		cszmUiSend( "players", szJson );
 +	}
 +}
 +
@@ -788,8 +626,8 @@ index 0000000..2094870
 +	}
 +
 +	char szMapJson[96], szServer[160];
-+	zplUiJsonString( szMap, szMapJson, sizeof( szMapJson ));
-+	zplUiJsonString( gHUD.m_szServerName, szServer, sizeof( szServer ));
++	cszmUiJsonString( szMap, szMapJson, sizeof( szMapJson ));
++	cszmUiJsonString( gHUD.m_szServerName, szServer, sizeof( szServer ));
 +
 +	// Reloj oculto: todavía no llegó RoundTime o la bomba está plantada (BombDrop lo oculta)
 +	bool bTimer = ( gHUD.m_Timer.m_iFlags & HUD_DRAW ) != 0;
@@ -804,7 +642,7 @@ index 0000000..2094870
 +	if( strcmp( szJson, g_szLastRound ))
 +	{
 +		strcpy( g_szLastRound, szJson );
-+		zplUiSend( "round", szJson );
++		cszmUiSend( "round", szJson );
 +	}
 +}
 +
@@ -822,7 +660,7 @@ index 0000000..2094870
 +		memset( &sInfo, 0, sizeof( sInfo ));
 +		GetPlayerInfo( iTarget, &sInfo );
 +		char szName[160];
-+		zplUiJsonString( sInfo.name ? sInfo.name : "", szName, sizeof( szName ));
++		cszmUiJsonString( sInfo.name ? sInfo.name : "", szName, sizeof( szName ));
 +		const extra_player_info_t *pExtra = &g_PlayerExtraInfo[iTarget];
 +		snprintf( szJson, sizeof( szJson ), "{\"mode\":%d,\"target\":%d,\"name\":%s,\"team\":%d,\"health\":%d}",
 +			iMode, iTarget, szName, pExtra->teamnumber, pExtra->health );
@@ -835,7 +673,7 @@ index 0000000..2094870
 +	if( strcmp( szJson, g_szLastSpec ))
 +	{
 +		strcpy( g_szLastSpec, szJson );
-+		zplUiSend( "spec", szJson );
++		cszmUiSend( "spec", szJson );
 +	}
 +}
 +
@@ -859,7 +697,7 @@ index 0000000..2094870
 +	WEAPON *pWeapon = gHUD.m_Ammo.GetWeapon();
 +	if( pWeapon )
 +	{
-+		zplUiJsonString( weaponShortName( pWeapon->szName ), szWeapon, sizeof( szWeapon ));
++		cszmUiJsonString( weaponShortName( pWeapon->szName ), szWeapon, sizeof( szWeapon ));
 +		if( pWeapon->iAmmoType > 0 )
 +		{
 +			iClip = pWeapon->iClip;
@@ -884,7 +722,7 @@ index 0000000..2094870
 +	if( strcmp( szJson, g_szLastHud ))
 +	{
 +		strcpy( g_szLastHud, szJson );
-+		zplUiSend( "hud", szJson );
++		cszmUiSend( "hud", szJson );
 +	}
 +}
 +
@@ -914,7 +752,7 @@ index 0000000..2094870
 +				if( !pWeapon || !( gHUD.m_iWeaponBits & ( 1 << pWeapon->iId )))
 +					continue;
 +				char szName[64];
-+				zplUiJsonString( weaponShortName( pWeapon->szName ), szName, sizeof( szName ));
++				cszmUiJsonString( weaponShortName( pWeapon->szName ), szName, sizeof( szName ));
 +				int iAmmo = pWeapon->iAmmoType > 0 ? gWR.CountAmmo( pWeapon->iAmmoType ) : -1;
 +				char szEntry[160];
 +				int iEntry = snprintf( szEntry, sizeof( szEntry ), "%s{\"id\":%d,\"name\":%s,\"clip\":%d,\"ammo\":%d,\"empty\":%s}",
@@ -933,28 +771,28 @@ index 0000000..2094870
 +	if( strcmp( szJson, g_szLastWeapons ))
 +	{
 +		strcpy( g_szLastWeapons, szJson );
-+		zplUiSend( "wlist", szJson );
++		cszmUiSend( "wlist", szJson );
 +	}
 +}
 +
-+void zplUiDeath( int iKiller, int iVictim, bool bHeadshot, const char *szWeapon, float flShowTime )
++void cszmUiDeath( int iKiller, int iVictim, bool bHeadshot, const char *szWeapon, float flShowTime )
 +{
-+	if( !zplUiEnabled() )
++	if( !cszmUiEnabled() )
 +		return;
 +
 +	char szKiller[160] = "\"\"", szVictim[160] = "\"\"", szWeaponJson[64];
 +	int iKillerTeam = 0, iVictimTeam = 0;
 +	if( iKiller >= 1 && iKiller <= MAX_PLAYERS && g_PlayerInfoList[iKiller].name )
 +	{
-+		zplUiJsonString( g_PlayerInfoList[iKiller].name, szKiller, sizeof( szKiller ));
++		cszmUiJsonString( g_PlayerInfoList[iKiller].name, szKiller, sizeof( szKiller ));
 +		iKillerTeam = g_PlayerExtraInfo[iKiller].teamnumber;
 +	}
 +	if( iVictim >= 1 && iVictim <= MAX_PLAYERS && g_PlayerInfoList[iVictim].name )
 +	{
-+		zplUiJsonString( g_PlayerInfoList[iVictim].name, szVictim, sizeof( szVictim ));
++		cszmUiJsonString( g_PlayerInfoList[iVictim].name, szVictim, sizeof( szVictim ));
 +		iVictimTeam = g_PlayerExtraInfo[iVictim].teamnumber;
 +	}
-+	zplUiJsonString( szWeapon ? szWeapon : "", szWeaponJson, sizeof( szWeaponJson ));
++	cszmUiJsonString( szWeapon ? szWeapon : "", szWeaponJson, sizeof( szWeaponJson ));
 +
 +	int iLocal = 0;
 +	cl_entity_t *pLocal = gEngfuncs.GetLocalPlayer();
@@ -967,12 +805,12 @@ index 0000000..2094870
 +		"\"weapon\":%s,\"headshot\":%s,\"local\":%d,\"observed\":%d,\"time\":%g}",
 +		iKiller, iVictim, szKiller, szVictim, iKillerTeam, iVictimTeam, szWeaponJson, bHeadshot ? "true" : "false",
 +		iLocal, g_iUser1 ? g_iUser2 : 0, flShowTime );
-+	zplUiSend( "death", szJson );
++	cszmUiSend( "death", szJson );
 +}
 +
-+void zplUiPickup( int iType, int iId, const char *szItem, int iCount )
++void cszmUiPickup( int iType, int iId, const char *szItem, int iCount )
 +{
-+	if( !zplUiEnabled() )
++	if( !cszmUiEnabled() )
 +		return;
 +
 +	char szName[64] = "\"\"";
@@ -980,20 +818,20 @@ index 0000000..2094870
 +	{
 +		WEAPON *pWeapon = gWR.GetWeapon( iId );
 +		if( pWeapon )
-+			zplUiJsonString( weaponShortName( pWeapon->szName ), szName, sizeof( szName ));
++			cszmUiJsonString( weaponShortName( pWeapon->szName ), szName, sizeof( szName ));
 +	}
 +	else if( iType == HISTSLOT_ITEM && szItem )
 +	{
-+		zplUiJsonString( szItem, szName, sizeof( szName ));
++		cszmUiJsonString( szItem, szName, sizeof( szName ));
 +	}
 +
 +	char szJson[160];
 +	snprintf( szJson, sizeof( szJson ), "{\"type\":\"%s\",\"id\":%d,\"name\":%s,\"count\":%d}",
 +		iType == HISTSLOT_AMMO ? "ammo" : iType == HISTSLOT_WEAP ? "weapon" : "item", iId, szName, iCount );
-+	zplUiSend( "pickup", szJson );
++	cszmUiSend( "pickup", szJson );
 +}
 +
-+void zplUiMotd( const char *szTitle, const char *szText )
++void cszmUiMotd( const char *szTitle, const char *szText )
 +{
 +	if( !szText )
 +		return;
@@ -1001,27 +839,27 @@ index 0000000..2094870
 +	// Cada byte puede volverse "\u00XX" (6 bytes) al escapar
 +	int iTextSize = (int)strlen( szText ) * 6 + 3;
 +	char *szTextJson = new char[iTextSize];
-+	zplUiJsonString( szText, szTextJson, iTextSize );
++	cszmUiJsonString( szText, szTextJson, iTextSize );
 +	char szTitleJson[192];
-+	zplUiJsonString( szTitle ? szTitle : "", szTitleJson, sizeof( szTitleJson ));
++	cszmUiJsonString( szTitle ? szTitle : "", szTitleJson, sizeof( szTitleJson ));
 +
 +	int iJsonSize = iTextSize + (int)sizeof( szTitleJson ) + 32;
 +	char *szJson = new char[iJsonSize];
 +	snprintf( szJson, iJsonSize, "{\"title\":%s,\"text\":%s}", szTitleJson, szTextJson );
-+	zplUiSend( "motd", szJson );
++	cszmUiSend( "motd", szJson );
 +
 +	delete[] szJson;
 +	delete[] szTextJson;
 +}
 +
-+void zplUiChat( int iClient, const char *szKey, const char *szName, const char *szText, const char *szPlace, const char *szRaw )
++void cszmUiChat( int iClient, const char *szKey, const char *szName, const char *szText, const char *szPlace, const char *szRaw )
 +{
 +	char szKeyJson[64], szNameJson[160], szTextJson[512], szPlaceJson[128], szRawJson[768];
-+	zplUiJsonString( szKey, szKeyJson, sizeof( szKeyJson ));
-+	zplUiJsonString( szName, szNameJson, sizeof( szNameJson ));
-+	zplUiJsonString( szText, szTextJson, sizeof( szTextJson ));
-+	zplUiJsonString( szPlace, szPlaceJson, sizeof( szPlaceJson ));
-+	zplUiJsonString( szRaw, szRawJson, sizeof( szRawJson ));
++	cszmUiJsonString( szKey, szKeyJson, sizeof( szKeyJson ));
++	cszmUiJsonString( szName, szNameJson, sizeof( szNameJson ));
++	cszmUiJsonString( szText, szTextJson, sizeof( szTextJson ));
++	cszmUiJsonString( szPlace, szPlaceJson, sizeof( szPlaceJson ));
++	cszmUiJsonString( szRaw, szRawJson, sizeof( szRawJson ));
 +
 +	// Equipo de quien habla en este momento: client_print_color(print_team_red/blue/grey) de AMXX lo cambia solo
 +	// mientras dura el mensaje (TeamInfo antes y después), así que la lista de jugadores de la página no alcanza
@@ -1030,30 +868,30 @@ index 0000000..2094870
 +	char szJson[1800];
 +	snprintf( szJson, sizeof( szJson ), "{\"client\":%d,\"team\":%d,\"key\":%s,\"name\":%s,\"text\":%s,\"place\":%s,\"raw\":%s}",
 +		iClient, iTeam, szKeyJson, szNameJson, szTextJson, szPlaceJson, szRawJson );
-+	zplUiSend( "chat", szJson );
++	cszmUiSend( "chat", szJson );
 +}
 +
-+void zplUiCenter( const char *szText )
++void cszmUiCenter( const char *szText )
 +{
 +	char szTextJson[1024];
-+	zplUiJsonString( szText, szTextJson, sizeof( szTextJson ));
++	cszmUiJsonString( szText, szTextJson, sizeof( szTextJson ));
 +	char szJson[1100];
 +	snprintf( szJson, sizeof( szJson ), "{\"text\":%s}", szTextJson );
-+	zplUiSend( "center", szJson );
++	cszmUiSend( "center", szJson );
 +}
 +
-+void zplUiBar( int iDuration, float flStartPercent )
++void cszmUiBar( int iDuration, float flStartPercent )
 +{
-+	if( !zplUiEnabled() )
++	if( !cszmUiEnabled() )
 +		return;
 +	char szJson[96];
 +	snprintf( szJson, sizeof( szJson ), "{\"duration\":%d,\"start\":%.3f}", iDuration, flStartPercent );
-+	zplUiSend( "bar", szJson );
++	cszmUiSend( "bar", szJson );
 +}
 +
-+void zplUiAim( int iRelation, int iPlayer, int iNumber, const char *szText )
++void cszmUiAim( int iRelation, int iPlayer, int iNumber, const char *szText )
 +{
-+	if( !zplUiEnabled() )
++	if( !cszmUiEnabled() )
 +		return;
 +	char szJson[sizeof( g_szLastAim )];
 +	if( !szText[0] )
@@ -1072,9 +910,9 @@ index 0000000..2094870
 +			iTeam = g_PlayerExtraInfo[iPlayer].teamnumber;
 +		}
 +		char szNameJson[160];
-+		zplUiJsonString( szName, szNameJson, sizeof( szNameJson ));
++		cszmUiJsonString( szName, szNameJson, sizeof( szNameJson ));
 +		char szTextJson[300];
-+		zplUiJsonString( szText, szTextJson, sizeof( szTextJson ));
++		cszmUiJsonString( szText, szTextJson, sizeof( szTextJson ));
 +		snprintf( szJson, sizeof( szJson ),
 +			"{\"show\":true,\"relation\":%d,\"player\":%d,\"name\":%s,\"team\":%d,\"number\":%d,\"text\":%s}",
 +			iRelation, iPlayer, szNameJson, iTeam, iNumber, szTextJson );
@@ -1083,18 +921,18 @@ index 0000000..2094870
 +	if( !strcmp( szJson, g_szLastAim ))
 +		return;
 +	strcpy( g_szLastAim, szJson );
-+	zplUiSend( "aim", szJson );
++	cszmUiSend( "aim", szJson );
 +}
 +
-+void zplUiThink( float flTime )
++void cszmUiThink( float flTime )
 +{
-+	bool bEnabled = zplUiEnabled();
++	bool bEnabled = cszmUiEnabled();
 +	if( bEnabled != g_bWasEnabled )
 +	{
 +		// Al volver a activarse se manda todo de nuevo. Al apagarse, la página oculta lo suyo.
 +		resetState();
 +		g_bWasEnabled = bEnabled;
-+		zplUiSend( "state", bEnabled ? "{\"enabled\":true}" : "{\"enabled\":false}" );
++		cszmUiSend( "state", bEnabled ? "{\"enabled\":true}" : "{\"enabled\":false}" );
 +	}
 +	if( !bEnabled )
 +		return;
@@ -1104,91 +942,253 @@ index 0000000..2094870
 +	sendWeaponList();
 +
 +	// El reloj del HUD vuelve a 0 en cada mapa
-+	if( flTime + 1.0f < g_flNextThink - ZPL_UI_THINK_INTERVAL )
++	if( flTime + 1.0f < g_flNextThink - CSZM_UI_THINK_INTERVAL )
 +		g_flNextThink = 0.0f;
 +	if( flTime < g_flNextThink )
 +		return;
-+	g_flNextThink = flTime + ZPL_UI_THINK_INTERVAL;
++	g_flNextThink = flTime + CSZM_UI_THINK_INTERVAL;
 +
 +	sendPlayers();
 +	sendRound();
 +	sendSpectator();
 +}
 +
-+void zplUiScoreboard( bool bShow )
++void cszmUiScoreboard( bool bShow )
 +{
 +	if( g_iLastScoreboard == (int)bShow )
 +		return;
 +	g_iLastScoreboard = bShow;
-+	zplUiSend( "scores", bShow ? "{\"show\":true}" : "{\"show\":false}" );
++	cszmUiSend( "scores", bShow ? "{\"show\":true}" : "{\"show\":false}" );
 +}
 +
 +#endif // __EMSCRIPTEN__
-diff --git a/cl_dll/hud/zpl_web_ui.h b/cl_dll/hud/zpl_web_ui.h
+diff --git a/cl_dll/hud/cszm_web_ui.h b/cl_dll/hud/cszm_web_ui.h
 new file mode 100644
-index 0000000..9d32b90
+index 0000000..a7320d8
 --- /dev/null
-+++ b/cl_dll/hud/zpl_web_ui.h
++++ b/cl_dll/hud/cszm_web_ui.h
 @@ -0,0 +1,50 @@
 +/*
-+zpl_web_ui.h - ZPL Web: capa de UI de la página (solo build web)
++cszm_web_ui.h - cszm-web: capa de UI de la página (solo build web)
 +
 +El cliente reenvía a la página lo que la página dibuja en HTML (menús, scoreboard, HUD...) y deja de
 +dibujarlo él. La página responde con comandos del motor (jointeam, joinclass, menuselect...).
 +
-+Formato del evento: Module.zplOnEvent( "ui", "<tipo>\t<json>" )
-+La variable zpl_webui (1 por defecto) vuelve al dibujo original del cliente con 0.
++Formato del evento: Module.cszmOnEvent( "ui", "<tipo>\t<json>" )
++La variable cszm_webui (1 por defecto) vuelve al dibujo original del cliente con 0.
 +*/
 +#pragma once
 +
 +#if defined( __EMSCRIPTEN__ )
 +
 +// Versión del formato de los eventos "ui" (la página la recibe en "ready")
-+#define ZPL_UI_VERSION 1
++#define CSZM_UI_VERSION 1
 +
-+void zplUiInit( void );
-+bool zplUiEnabled( void );
-+void zplUiSend( const char *szType, const char *szJson );
++void cszmUiInit( void );
++bool cszmUiEnabled( void );
++void cszmUiSend( const char *szType, const char *szJson );
 +
 +// Copia szText a szOut como string JSON (con comillas). Devuelve los bytes escritos (sin el \0).
-+int zplUiJsonString( const char *szText, char *szOut, int iOutSize );
++int cszmUiJsonString( const char *szText, char *szOut, int iOutSize );
 +
 +// Menús de equipo, personaje y compra (mensaje VGUIMenu). Devuelve true si la página lo muestra.
-+bool zplUiShowMenu( int iMenuType, bool bCanCancel, bool bCanSpectate, bool bHasVip );
++bool cszmUiShowMenu( int iMenuType, bool bCanCancel, bool bCanSpectate, bool bHasVip );
 +// El servidor cerró el menú (BuyClose)
-+void zplUiCloseMenu( const char *szMenu );
++void cszmUiCloseMenu( const char *szMenu );
 +
 +// Cada frame (CHud::Redraw): manda "players" y "round" cada 250 ms si cambiaron
-+void zplUiThink( float flTime );
++void cszmUiThink( float flTime );
 +// Scoreboard: la página lo muestra mientras bShow sea true (manda "scores" solo cuando cambia)
-+void zplUiScoreboard( bool bShow );
++void cszmUiScoreboard( bool bShow );
 +// Aviso de muerte (DeathMsg): asesino, víctima, headshot y arma sin "d_"
-+void zplUiDeath( int iKiller, int iVictim, bool bHeadshot, const char *szWeapon, float flShowTime );
++void cszmUiDeath( int iKiller, int iVictim, bool bHeadshot, const char *szWeapon, float flShowTime );
 +// Recogida (historial): munición con su tipo, arma con su id o ítem con su nombre de sprite
-+void zplUiPickup( int iType, int iId, const char *szItem, int iCount );
++void cszmUiPickup( int iType, int iId, const char *szItem, int iCount );
 +// MOTD completo (show_motd de AMXX o motdfile del servidor)
-+void zplUiMotd( const char *szTitle, const char *szText );
++void cszmUiMotd( const char *szTitle, const char *szText );
 +// Chat: mensaje de jugador con formato conocido (szKey "#Cstrike_Chat_CT"... y sus argumentos) o texto ya armado
 +// (szRaw, con los códigos de color \x01–\x04 de CS). iClient: quién habló (0 = servidor)
-+void zplUiChat( int iClient, const char *szKey, const char *szName, const char *szText, const char *szPlace, const char *szRaw );
++void cszmUiChat( int iClient, const char *szKey, const char *szName, const char *szText, const char *szPlace, const char *szRaw );
 +// Texto del centro (print_center / TextMsg HUD_PRINTCENTER)
-+void zplUiCenter( const char *szText );
++void cszmUiCenter( const char *szText );
 +// Barra de progreso (BarTime/BarTime2): duración en segundos (0 = se cancela) y porcentaje con el que arranca
-+void zplUiBar( int iDuration, float flStartPercent );
++void cszmUiBar( int iDuration, float flStartPercent );
 +// Texto al apuntar (StatusText/StatusValue): relación (1 aliado, 2 enemigo, 3 rehén, 0 otra), jugador, número
 +// (vida; -1 = no se muestra) y la línea ya armada por si un plugin manda otro formato. Vacío = se oculta.
-+void zplUiAim( int iRelation, int iPlayer, int iNumber, const char *szText );
++void cszmUiAim( int iRelation, int iPlayer, int iNumber, const char *szText );
 +
 +#endif
+diff --git a/cl_dll/hud/money.cpp b/cl_dll/hud/money.cpp
+index 7d0ec80..3cc3852 100644
+--- a/cl_dll/hud/money.cpp
++++ b/cl_dll/hud/money.cpp
+@@ -38,6 +38,7 @@ version.
+ #include <string.h>
+ #include "vgui_parser.h"
+ #include "draw_util.h"
++#include "cszm_web_ui.h" // cszm-web
+ 
+ // Taken from MAX_MONEY_THRESHOLD in ReGameDLL's regamedll/dlls/gamerules.h
+ constexpr int MAX_HUD_MONEY = 999999;
+@@ -63,6 +64,11 @@ int CHudMoney::VidInit()
+ 
+ int CHudMoney::Draw(float flTime)
+ {
++#if defined( __EMSCRIPTEN__ )
++	// cszm-web: el dinero va en el HUD de la página
++	if( cszmUiEnabled() )
++		return 1;
++#endif
+ 	if( gHUD.m_iHideHUDDisplay & ( HIDEHUD_MONEY | HIDEHUD_ALL ) )
+ 		return 1;
+ 
+diff --git a/cl_dll/hud/radar.cpp b/cl_dll/hud/radar.cpp
+index cb15a19..9bb5728 100644
+--- a/cl_dll/hud/radar.cpp
++++ b/cl_dll/hud/radar.cpp
+@@ -33,6 +33,7 @@ version.
+ #include "draw_util.h"
+ #include "triangleapi.h"
+ #include "vgui_parser.h"
++#include "cszm_web_ui.h"
+ #ifndef M_PI
+ #define M_PI		3.14159265358979323846	// matches value in gcc v2 math.h
+ #endif
+@@ -280,6 +281,11 @@ void CHudRadar::DrawZAxis( Vector pos, int r, int g, int b, int a )
+ 
+ int CHudRadar::Draw(float flTime)
+ {
++#if defined( __EMSCRIPTEN__ )
++	// cszm-web: sin radar (los mods de la web no lo usan). cszm_webui 0 lo vuelve a mostrar.
++	if( cszmUiEnabled() )
++		return 1;
++#endif
+ 	if ( (gHUD.m_iHideHUDDisplay & HIDEHUD_HEALTH) ||
+ 		 gEngfuncs.IsSpectateOnly() ||
+ 		 !(gHUD.m_iWeaponBits & (1<<(WEAPON_SUIT))) ||
+diff --git a/cl_dll/hud/scoreboard.cpp b/cl_dll/hud/scoreboard.cpp
+index 598f8ea..cb3aefe 100644
+--- a/cl_dll/hud/scoreboard.cpp
++++ b/cl_dll/hud/scoreboard.cpp
+@@ -29,6 +29,7 @@
+ #include "draw_util.h"
+ #include "vgui_parser.h"
+ #include "eventscripts.h"
++#include "cszm_web_ui.h" // cszm-web
+ 
+ hud_player_info_t   g_PlayerInfoList[MAX_PLAYERS+1]; // player info from the engine
+ extra_player_info_t	g_PlayerExtraInfo[MAX_PLAYERS+1]; // additional player info sent directly to the client dll
+@@ -211,6 +212,14 @@ bool CHudScoreboard :: ShouldDrawScoreboard() const
+ 
+ int CHudScoreboard :: Draw( float flTime )
+ {
++#if defined( __EMSCRIPTEN__ )
++	// cszm-web: el scoreboard lo dibuja la página (mismas reglas: Tab, intermedio, al morir)
++	if( cszmUiEnabled() )
++	{
++		cszmUiScoreboard( ShouldDrawScoreboard() );
++		return 1;
++	}
++#endif
+ 	if( !ShouldDrawScoreboard( ))
+ 		return 1;
+ 
+diff --git a/cl_dll/hud/spectator_gui.cpp b/cl_dll/hud/spectator_gui.cpp
+index 991ebdd..6ea931e 100644
+--- a/cl_dll/hud/spectator_gui.cpp
++++ b/cl_dll/hud/spectator_gui.cpp
+@@ -36,6 +36,7 @@ version.
+ #include "vgui_parser.h"
+ #include "triangleapi.h"
+ #include "draw_util.h"
++#include "cszm_web_ui.h" // cszm-web
+ 
+ /*
+  * We will draw all elements inside a box. It's size 16x10.
+@@ -174,6 +175,19 @@ int CHudSpectatorGui::Draw( float flTime )
+ 		return 1;
+ 	}
+ 
++#if defined( __EMSCRIPTEN__ )
++	// cszm-web: sin barras ni menú de CTRL; nombre, vida, puntaje y tiempo van en la página
++	if( cszmUiEnabled() )
++	{
++		if( m_menuFlags & ROOT_MENU )
++		{
++			UserCmd_ToggleSpectatorMenu();
++			m_menuFlags = 0;
++		}
++		return 1;
++	}
++#endif
++
+ 	// function name says it
+ 	CalcAllNeededData( );
+ 
+diff --git a/cl_dll/hud/timer.cpp b/cl_dll/hud/timer.cpp
+index 1b3e5c7..319b17b 100644
+--- a/cl_dll/hud/timer.cpp
++++ b/cl_dll/hud/timer.cpp
+@@ -36,6 +36,7 @@ version.
+ #include "vgui_parser.h"
+ #include <string.h>
+ #include "draw_util.h"
++#include "cszm_web_ui.h" // cszm-web
+ 
+ int CHudTimer::Init()
+ {
+@@ -55,6 +56,11 @@ int CHudTimer::VidInit()
+ 
+ int CHudTimer::Draw( float fTime )
+ {
++#if defined( __EMSCRIPTEN__ )
++	// cszm-web: el tiempo de ronda va en la barra superior de la página
++	if( cszmUiEnabled() )
++		return 1;
++#endif
+ 	if( gHUD.m_iHideHUDDisplay & ( HIDEHUD_TIMER | HIDEHUD_ALL ) )
+ 		return 1;
+ 
+@@ -162,6 +168,10 @@ void CHudProgressBar::Reset( void )
+ 
+ int CHudProgressBar::Draw( float flTime )
+ {
++#if defined( __EMSCRIPTEN__ )
++	if( cszmUiEnabled() ) // cszm-web: la página dibuja la barra
++		return 1;
++#endif
+ 	// allow only 0.0..1.0
+ 	if( (m_fPercent < 0.0f) || (m_fPercent > 1.0f) )
+ 	{
+@@ -208,6 +218,9 @@ int CHudProgressBar::MsgFunc_BarTime(const char *pszName, int iSize, void *pbuf)
+ 
+ 	m_fStartTime = gHUD.m_flTime;
+ 
++	#if defined( __EMSCRIPTEN__ )
++	cszmUiBar( m_iDuration, 0.0f );
++#endif
+ 	m_iFlags = HUD_DRAW;
+ 	return 1;
+ }
+@@ -221,6 +234,9 @@ int CHudProgressBar::MsgFunc_BarTime2(const char *pszName, int iSize, void *pbuf
+ 
+ 	m_fStartTime = gHUD.m_flTime;
+ 
++	#if defined( __EMSCRIPTEN__ )
++	cszmUiBar( m_iDuration, m_iDuration > 0 ? m_fPercent / m_iDuration : 0.0f );
++#endif
+ 	m_iFlags = HUD_DRAW;
+ 	return 1;
+ }
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
-index 9901bba..f5e5ef1 100644
+index 9901bba..d24a01d 100644
 --- a/cl_dll/hud_redraw.cpp
 +++ b/cl_dll/hud_redraw.cpp
 @@ -23,6 +23,7 @@
  #include <string.h>
  
  #include "draw_util.h"
-+#include "hud/zpl_web_ui.h" // ZPL Web
++#include "hud/cszm_web_ui.h" // cszm-web
  
  #define MAX_LOGO_FRAMES 56
  
@@ -1197,21 +1197,21 @@ index 9901bba..f5e5ef1 100644
  	m_iIntermission = intermission;
  
 +#if defined( __EMSCRIPTEN__ )
-+	zplUiThink( flTime ); // ZPL Web: estado de partida para la página
++	cszmUiThink( flTime ); // cszm-web: estado de partida para la página
 +#endif
 +
  	UpdateDefaultHUDColor();
  
  	if ( m_pCvarDraw->value && (intermission || !(m_iHideHUDDisplay & HIDEHUD_ALL) ) )
 diff --git a/cl_dll/hud_spectator.cpp b/cl_dll/hud_spectator.cpp
-index 12be7d2..3c220c5 100644
+index 12be7d2..a53d9d0 100644
 --- a/cl_dll/hud_spectator.cpp
 +++ b/cl_dll/hud_spectator.cpp
 @@ -26,6 +26,7 @@
  #include "studio_util.h"
  #include "screenfade.h"
  #include "draw_util.h"
-+#include "hud/zpl_web_ui.h" // ZPL Web
++#include "hud/cszm_web_ui.h" // cszm-web
  
  #ifdef _MSC_VER
  #pragma warning(disable: 4244)
@@ -1222,7 +1222,7 @@ index 12be7d2..3c220c5 100644
 -	if ( ButtonPressed & IN_DUCK )
 +	if ( ButtonPressed & IN_DUCK
 +#if defined( __EMSCRIPTEN__ )
-+		&& !zplUiEnabled() // ZPL Web: sin menú de CTRL
++		&& !cszmUiEnabled() // cszm-web: sin menú de CTRL
 +#endif
 +		)
  	{
@@ -1233,7 +1233,7 @@ index 12be7d2..3c220c5 100644
  		}
  
 +#if defined( __EMSCRIPTEN__ )
-+		if( !zplUiEnabled() ) // ZPL Web: el modo se ve en el panel de la página
++		if( !cszmUiEnabled() ) // cszm-web: el modo se ve en el panel de la página
 +#endif
 +		{
  		char string[128];
@@ -1245,14 +1245,14 @@ index 12be7d2..3c220c5 100644
  
  	//gViewPort->UpdateSpectatorPanel();
 diff --git a/cl_dll/menu.cpp b/cl_dll/menu.cpp
-index 6775e27..4d9340d 100644
+index 6775e27..e239326 100644
 --- a/cl_dll/menu.cpp
 +++ b/cl_dll/menu.cpp
 @@ -26,6 +26,7 @@
  #include <stdio.h>
  #include "draw_util.h"
  #include "strl.h"
-+#include "hud/zpl_web_ui.h" // ZPL Web
++#include "hud/cszm_web_ui.h" // cszm-web
  
  //#include "vgui_TeamFortressViewport.h"
  
@@ -1261,7 +1261,7 @@ index 6775e27..4d9340d 100644
  	HOOK_COMMAND( gHUD.m_Menu, "showvguimenu", ShowVGUIMenu );
  
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: en 1 la radio (Z/X/C) y los menús de texto se reemplazan por menús táctiles (touch/*.cfg)
++	// cszm-web: en 1 la radio (Z/X/C) y los menús de texto se reemplazan por menús táctiles (touch/*.cfg)
 +	// que en la PC no se ven: el menú de radio no aparecía. Sin pantalla táctil, el menú de texto de siempre.
 +	_extended_menus = CVAR_CREATE("_extended_menus", "0", FCVAR_ARCHIVE);
 +#else
@@ -1275,7 +1275,7 @@ index 6775e27..4d9340d 100644
  	Touch_CloseMenu();
  
 +#if defined( __EMSCRIPTEN__ )
-+	zplUiCloseMenu( "buy" ); // ZPL Web: el menú de compra es de la página
++	cszmUiCloseMenu( "buy" ); // cszm-web: el menú de compra es de la página
 +#endif
 +
  	if (g_pMenu)
@@ -1286,12 +1286,12 @@ index 6775e27..4d9340d 100644
  	int haveCancel = team != TEAM_UNASSIGNED ? 1 : 0;
  
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: equipo, personaje y compra los muestra la página (mismos permisos que el menú nativo)
++	// cszm-web: equipo, personaje y compra los muestra la página (mismos permisos que el menú nativo)
 +	{
 +		bool bCanSpectate = m_bAllowSpec && ( g_iTeamNumber == TEAM_UNASSIGNED ||
 +			g_PlayerExtraInfo[gHUD.m_Scoreboard.m_iPlayerNum].dead || !g_iFreezeTimeOver );
 +		bool bHasVip = menuType == MENU_TEAM && IsASMapType() && g_iTeamNumber == TEAM_CT;
-+		if( zplUiShowMenu( menuType, haveCancel != 0, bCanSpectate, bHasVip ))
++		if( cszmUiShowMenu( menuType, haveCancel != 0, bCanSpectate, bHasVip ))
 +			return;
 +	}
 +#endif
@@ -1300,14 +1300,14 @@ index 6775e27..4d9340d 100644
  	{
  		switch( menuType )
 diff --git a/cl_dll/message.cpp b/cl_dll/message.cpp
-index a3d14df..d75ae6f 100644
+index a3d14df..e6eaaaa 100644
 --- a/cl_dll/message.cpp
 +++ b/cl_dll/message.cpp
 @@ -25,6 +25,7 @@
  #include "parsemsg.h"
  #include "vgui_parser.h"
  #include "draw_util.h"
-+#include "hud/zpl_web_ui.h" // ZPL Web
++#include "hud/cszm_web_ui.h" // cszm-web
  
  static int Utf8StringLen(const char *pszText)
  {
@@ -1316,8 +1316,8 @@ index a3d14df..d75ae6f 100644
  	sz = reader.ReadString();
  	hintMessage = reader.ReadByte();
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: "Press DUCK for Spectator Menu" no aplica, el espectador no tiene menú de CTRL
-+	if( zplUiEnabled() && !strcmp( sz, "#Spec_Duck" ))
++	// cszm-web: "Press DUCK for Spectator Menu" no aplica, el espectador no tiene menú de CTRL
++	if( cszmUiEnabled() && !strcmp( sz, "#Spec_Duck" ))
 +		return 1;
 +#endif
  
@@ -1328,15 +1328,15 @@ index a3d14df..d75ae6f 100644
  	const char *sz = reader.ReadString();
  	qboolean hintMessage = reader.ReadByte();
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: "Press DUCK for Spectator Menu" no aplica, el espectador no tiene menú de CTRL
-+	if( zplUiEnabled() && !strcmp( sz, "#Spec_Duck" ))
++	// cszm-web: "Press DUCK for Spectator Menu" no aplica, el espectador no tiene menú de CTRL
++	if( cszmUiEnabled() && !strcmp( sz, "#Spec_Duck" ))
 +		return 1;
 +#endif
  
  	MessageAdd( sz, gHUD.m_flTime, hintMessage/*, Newfont*/ ); // TODO
  
 diff --git a/cl_dll/particleman/CFrustum.cpp b/cl_dll/particleman/CFrustum.cpp
-index fcf11f6..e66c372 100644
+index fcf11f6..4140862 100644
 --- a/cl_dll/particleman/CFrustum.cpp
 +++ b/cl_dll/particleman/CFrustum.cpp
 @@ -17,7 +17,7 @@
@@ -1344,12 +1344,12 @@ index fcf11f6..e66c372 100644
  
  #ifndef GL_PROJECTION_MATRIX
 -#define GL_PROJECTION_MATRIX 0x0BA1
-+#define GL_PROJECTION_MATRIX 0x0BA7 // ZPL Web: era 0x0BA1 (GL_NORMALIZE), la matriz quedaba sin llenar
++#define GL_PROJECTION_MATRIX 0x0BA7 // cszm-web: era 0x0BA1 (GL_NORMALIZE), la matriz quedaba sin llenar
  #endif
  #ifndef GL_MODELVIEW_MATRIX
  #define GL_MODELVIEW_MATRIX 0x0BA6
 diff --git a/cl_dll/saytext.cpp b/cl_dll/saytext.cpp
-index f903c70..08aed5a 100644
+index f903c70..6a19ab2 100644
 --- a/cl_dll/saytext.cpp
 +++ b/cl_dll/saytext.cpp
 @@ -21,6 +21,9 @@
@@ -1357,7 +1357,7 @@ index f903c70..08aed5a 100644
  #include "cl_util.h"
  #include "parsemsg.h"
 +#if defined( __EMSCRIPTEN__ )
-+#include "hud/zpl_web_ui.h"
++#include "hud/cszm_web_ui.h"
 +#endif
  
  #include <string.h>
@@ -1367,11 +1367,11 @@ index f903c70..08aed5a 100644
  	}
  
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: los formatos conocidos van con sus partes (la página arma el mensaje en español, con colores)
-+	if( zplUiEnabled() && fmt[0] == '#' && fmt_tran != fmt.Get() && strncmp( fmt, "#Cstrike_", 9 ) == 0 )
++	// cszm-web: los formatos conocidos van con sus partes (la página arma el mensaje en español, con colores)
++	if( cszmUiEnabled() && fmt[0] == '#' && fmt_tran != fmt.Get() && strncmp( fmt, "#Cstrike_", 9 ) == 0 )
 +	{
 +		const char *szPlace = numArgs >= 3 ? argv[2].Get() : "";
-+		zplUiChat( client_index, fmt, argv[0].Get(), argv[1].Get(), szPlace, "" );
++		cszmUiChat( client_index, fmt, argv[0].Get(), argv[1].Get(), szPlace, "" );
 +		if( m_HUD_saytext_console->value )
 +		{
 +			char szConsoleText[ MAX_CHARS_PER_LINE ];
@@ -1394,11 +1394,11 @@ index f903c70..08aed5a 100644
  	}
  
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: la página dibuja el chat
-+	if( zplUiEnabled() )
++	// cszm-web: la página dibuja el chat
++	if( cszmUiEnabled() )
 +	{
 +		if( pszBuf && *pszBuf )
-+			zplUiChat( clientIndex, "", "", "", "", pszBuf );
++			cszmUiChat( clientIndex, "", "", "", "", pszBuf );
 +		return;
 +	}
 +#endif
@@ -1407,7 +1407,7 @@ index f903c70..08aed5a 100644
  	int i;
  	for ( i = 0; i < MAX_LINES; i++ )
 diff --git a/cl_dll/status_icons.cpp b/cl_dll/status_icons.cpp
-index 1be76c1..f9a0614 100644
+index 1be76c1..288e527 100644
 --- a/cl_dll/status_icons.cpp
 +++ b/cl_dll/status_icons.cpp
 @@ -156,3 +156,14 @@ void CHudStatusIcons::DisableIcon( const char *pszIconName )
@@ -1415,7 +1415,7 @@ index 1be76c1..f9a0614 100644
  	}
  }
 +
-+// ZPL Web
++// cszm-web
 +bool CHudStatusIcons::HasIcon( const char *pszIconName ) const
 +{
 +	for( int i = 0; i < MAX_ICONSPRITES; i++ )
@@ -1426,14 +1426,14 @@ index 1be76c1..f9a0614 100644
 +	return false;
 +}
 diff --git a/cl_dll/statusbar.cpp b/cl_dll/statusbar.cpp
-index a33f2e0..cd21917 100644
+index a33f2e0..30cbc90 100644
 --- a/cl_dll/statusbar.cpp
 +++ b/cl_dll/statusbar.cpp
 @@ -26,6 +26,7 @@
  #include <string.h>
  #include <stdio.h>
  #include "draw_util.h"
-+#include "hud/zpl_web_ui.h" // ZPL Web
++#include "hud/cszm_web_ui.h" // cszm-web
  
  #define STATUSBAR_ID_LINE		0
  
@@ -1444,7 +1444,7 @@ index a33f2e0..cd21917 100644
 +
 +#if defined( __EMSCRIPTEN__ )
 +	m_szStatusBar[STATUSBAR_ID_LINE][0] = 0;
-+	zplUiAim( 0, 0, -1, "" );
++	cszmUiAim( 0, 0, -1, "" );
 +#endif
  }
  
@@ -1501,13 +1501,13 @@ index a33f2e0..cd21917 100644
  	}
  
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: la página muestra a quién se apunta (los espectadores no lo ven)
-+	if( zplUiEnabled() )
++	// cszm-web: la página muestra a quién se apunta (los espectadores no lo ven)
++	if( cszmUiEnabled() )
 +	{
 +		if( g_iUser1 > 0 || !m_szStatusBar[STATUSBAR_ID_LINE][0] )
-+			zplUiAim( 0, 0, -1, "" );
++			cszmUiAim( 0, 0, -1, "" );
 +		else
-+			zplUiAim( m_iAimRelation, m_iAimPlayer, m_iAimNumber, m_szStatusBar[STATUSBAR_ID_LINE] );
++			cszmUiAim( m_iAimRelation, m_iAimPlayer, m_iAimNumber, m_szStatusBar[STATUSBAR_ID_LINE] );
 +		if( !m_szStatusBar[STATUSBAR_ID_LINE][0] )
 +			m_iFlags &= ~HUD_DRAW;
 +		return 1;
@@ -1518,14 +1518,14 @@ index a33f2e0..cd21917 100644
  	{
  		// this is a spectator, so don't draw any statusbars
 diff --git a/cl_dll/text_message.cpp b/cl_dll/text_message.cpp
-index c298877..7a18d0d 100644
+index c298877..157121d 100644
 --- a/cl_dll/text_message.cpp
 +++ b/cl_dll/text_message.cpp
 @@ -28,6 +28,7 @@
  #include "vgui_parser.h"
  #include "ctype.h"
  #include "draw_util.h"
-+#include "hud/zpl_web_ui.h" // ZPL Web
++#include "hud/cszm_web_ui.h" // cszm-web
  
  int CHudTextMessage::Init(void)
  {
@@ -1536,8 +1536,8 @@ index c298877..7a18d0d 100644
 -	char *msg_text = LookupString( reader.ReadString(), &msg_dest );
 +	char *szRawText = reader.ReadString();
 +#if defined( __EMSCRIPTEN__ )
-+	// ZPL Web: el modo de espectador ("#Spec_Mode3") se ve en el panel de la página
-+	if( zplUiEnabled() && szRawText && !strncmp( szRawText, "#Spec_Mode", 10 ))
++	// cszm-web: el modo de espectador ("#Spec_Mode3") se ve en el panel de la página
++	if( cszmUiEnabled() && szRawText && !strncmp( szRawText, "#Spec_Mode", 10 ))
 +		return 1;
 +#endif
 +	char *msg_text = LookupString( szRawText, &msg_dest );
@@ -1549,9 +1549,9 @@ index c298877..7a18d0d 100644
  		ConvertCRtoNL( psz );
  
 +#if defined( __EMSCRIPTEN__ )
-+		if( zplUiEnabled() )
++		if( cszmUiEnabled() )
 +		{
-+			zplUiCenter( psz );
++			cszmUiCenter( psz );
 +			break;
 +		}
 +#endif
@@ -1560,7 +1560,7 @@ index c298877..7a18d0d 100644
  
  		DrawUtils::DrawConsoleString( (ScreenWidth - len) / 2, ScreenHeight / 3, psz );
 diff --git a/common/interface.cpp b/common/interface.cpp
-index a13a9fd..2599a2c 100644
+index a13a9fd..706cd8d 100644
 --- a/common/interface.cpp
 +++ b/common/interface.cpp
 @@ -14,7 +14,7 @@
@@ -1568,7 +1568,7 @@ index a13a9fd..2599a2c 100644
  #define VRTLD_LIBDL_COMPAT
  #include <vrtld.h>
 -#elif XASH_APPLE == 1
-+#elif XASH_APPLE == 1 || XASH_EMSCRIPTEN == 1 // ZPL Web: dlopen de Emscripten
++#elif XASH_APPLE == 1 || XASH_EMSCRIPTEN == 1 // cszm-web: dlopen de Emscripten
  #include <dlfcn.h>
  #include <unistd.h>
  #endif

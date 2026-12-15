@@ -105,18 +105,24 @@ def buildCompose(listServers):
             "    platform: linux/386",
             "    restart: unless-stopped",
             "    environment:",
-            f"      ZPL_SERVER_NAME: {yamlString(dictServer['name'])}",
-            f"      ZPL_MAX_PLAYERS: \"{dictServer['maxPlayers']}\"",
-            f"      ZPL_START_MAP: {yamlString(dictServer['map'])}",
+            f"      CSZM_SERVER_NAME: {yamlString(dictServer['name'])}",
+            f"      CSZM_MAX_PLAYERS: \"{dictServer['maxPlayers']}\"",
+            f"      CSZM_START_MAP: {yamlString(dictServer['map'])}",
             "      # Secreto proxy <-> servidor (IP real y cuenta) y rcon: de server/.env (rcon vacío = apagado)",
-            "      ZPL_PROXY_SECRET: \"${ZPL_PROXY_SECRET:-dev-local-only}\"",
-            "      ZPL_RCON_PASSWORD: \"${ZPL_RCON_PASSWORD:-}\"",
+            "      CSZM_PROXY_SECRET: \"${CSZM_PROXY_SECRET:-dev-local-only}\"",
+            "      CSZM_RCON_PASSWORD: \"${CSZM_RCON_PASSWORD:-}\"",
+            "      # Id de este servidor (baneos y admins por servidor) y base de datos para los plugins (cszm_db.inc)",
+            f"      CSZM_SERVER_ID: {yamlString(szId)}",
+            "      CSZM_DB_HOST: \"db\"",
+            "      CSZM_DB_NAME: \"cszm\"",
+            "      CSZM_DB_USER: \"cszm_game\"",
+            "      CSZM_DB_PASSWORD: \"${CSZM_DB_GAME_PASSWORD:-dev-local-only-db-game}\"",
             "    volumes:",
             "      # Recursos de Valve: solo lectura, nunca dentro de la imagen",
             "      - ../assets/valve:/game/valve:ro",
             "      - ../assets/cstrike:/game/cstrike:ro",
             "      # Vistable y experiencia de YaPB de este servidor",
-            f"      - yapb-{szId}:/var/lib/zpl/yapb-train",
+            f"      - yapb-{szId}:/var/lib/cszm/yapb-train",
             "    networks: [gamenet]",
             "    # Sin \"ports\": solo el proxy lo alcanza por la red interna",
             "",
@@ -135,7 +141,7 @@ def main():
         print("servers.compose.yml al día")
         return
     g_szOutFile.write_text(szCompose, encoding="utf-8", newline="\n")
-    print(f"{g_szOutFile.relative_to(g_szRoot)}: {szCompose.count('ZPL_SERVER_NAME')} servidores")
+    print(f"{g_szOutFile.relative_to(g_szRoot)}: {szCompose.count('CSZM_SERVER_NAME')} servidores")
 
 
 if __name__ == "__main__":

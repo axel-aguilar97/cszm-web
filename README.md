@@ -9,13 +9,15 @@
 
 Varios servidores, cada uno con su mod, en el mismo proyecto: ver `docs/s4_r1_multiservidor.md`.
 
+Arrancar todo en tu PC y probar a mano: `docs/guia_local.md`. Ponerlo en un VPS: `docs/guia_produccion.md`.
+
 ## Carpetas
 
 | Carpeta | Qué hay |
 |---|---|
 | `web/` | página (Vite + TypeScript) |
 | `proxy/` | proxy WebRTC ↔ UDP, login y API |
-| `server/` | `base/`: imagen del servidor (motor + addons) y su `entrypoint.sh`; `docker-compose.yml` de desarrollo |
+| `server/` | `base/`: imagen del servidor (motor + addons) y su `entrypoint.sh`; `db/`: usuarios y migraciones de MariaDB; `web/`: Caddy y build de la página para producción; `docker-compose.yml` (desarrollo) y `docker-compose.prod.yml` (encima, en el VPS) |
 | `plugins/common/` | plugins AMXX e includes que usan todos los mods |
 | `mods/<id>/` | cada mod: `mod.json`, `plugins/`, `overlay/` (configs) y `content/` (recursos propios) |
 | `servers/servers.json` | lista de servidores (id, nombre, mod, cupo, mapa). Después de editarla: `python tools/gen_servers.py` |

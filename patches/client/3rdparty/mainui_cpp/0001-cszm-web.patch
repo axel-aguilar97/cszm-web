@@ -1,12 +1,12 @@
 diff --git a/BaseMenu.cpp b/BaseMenu.cpp
-index db9e8bd..eed1dbe 100755
+index db9e8bd..15efb3c 100755
 --- a/BaseMenu.cpp
 +++ b/BaseMenu.cpp
 @@ -288,6 +288,20 @@ int UI_DrawString( HFont font, int x, int y, int w, int h,
  	if( !string || !string[0] )
  		return x;
  
-+	// ZPL Web: con altura de letra 0 (escala del menú calculada con la pantalla en 0x0) el "h % charH"
++	// cszm-web: con altura de letra 0 (escala del menú calculada con la pantalla en 0x0) el "h % charH"
 +	// de abajo es una división por cero: en WASM eso aborta el motor y el juego queda congelado.
 +	if( charH <= 0 )
 +	{
@@ -24,7 +24,7 @@ index db9e8bd..eed1dbe 100755
  	{
  		shadowModulate = PackAlpha( uiColorBlack, UnpackAlpha( color ));
 diff --git a/Utils.h b/Utils.h
-index 5a5e59b..2cb593e 100644
+index 5a5e59b..be2efc8 100644
 --- a/Utils.h
 +++ b/Utils.h
 @@ -33,7 +33,15 @@ void DBG_AssertFunction( bool fExpr, const char* szExpr, const char* szFile, int
@@ -32,7 +32,7 @@ index 5a5e59b..2cb593e 100644
  #endif
  
 +#if defined( __EMSCRIPTEN__ )
-+// ZPL Web: en WASM los módulos comparten los símbolos exportados. El cliente (client.so) también tiene
++// cszm-web: en WASM los módulos comparten los símbolos exportados. El cliente (client.so) también tiene
 +// un "gpGlobals" (globalvars_t de la predicción de armas) y al cargarse pisaba el del menú: después de un
 +// cambio de tamaño de la pantalla el menú leía 0x0 y el menú de compra abortaba el motor (h % charH).
 +// Oculto, cada módulo usa el suyo.
@@ -44,7 +44,7 @@ index 5a5e59b..2cb593e 100644
  // exports
  extern int UI_VidInit( void );
 diff --git a/controls/BaseClientWindow.cpp b/controls/BaseClientWindow.cpp
-index 49e1cd0..8f7c9cf 100644
+index 49e1cd0..c85adcd 100644
 --- a/controls/BaseClientWindow.cpp
 +++ b/controls/BaseClientWindow.cpp
 @@ -25,8 +25,14 @@ bool CMenuBaseClientWindow::KeyDown( int key )
@@ -52,7 +52,7 @@ index 49e1cd0..8f7c9cf 100644
  	if( UI::Key::IsEscape( key ))
  	{
 +#if defined( __EMSCRIPTEN__ )
-+		// ZPL Web: el menú del juego en partida es el de la página. Con "escape" se abría ese menú y el de
++		// cszm-web: el menú del juego en partida es el de la página. Con "escape" se abría ese menú y el de
 +		// compra (o de equipo) quedaba dibujado sin recibir teclas. Escape solo cierra el menú, como en CS 1.6.
 +		UI_CloseClientMenu();
 +#else
@@ -63,7 +63,7 @@ index 49e1cd0..8f7c9cf 100644
  	}
  	else if( UI::Key::IsConsole( key ))
 diff --git a/sdk_includes/public/build.h b/sdk_includes/public/build.h
-index b92c51e..6be405e 100644
+index b92c51e..494b71d 100644
 --- a/sdk_includes/public/build.h
 +++ b/sdk_includes/public/build.h
 @@ -62,6 +62,7 @@ Then you can use another oneliner to query all variables:
@@ -78,7 +78,7 @@ index b92c51e..6be405e 100644
  		#define XASH_NSWITCH 1
  	#elif defined __vita__
  		#define XASH_PSVITA 1
-+	#elif defined __EMSCRIPTEN__ // ZPL Web: soporte web restaurado
++	#elif defined __EMSCRIPTEN__ // cszm-web: soporte web restaurado
 +		#define XASH_EMSCRIPTEN 1
  	#elif defined __wasi__
  		#define XASH_WASI 1

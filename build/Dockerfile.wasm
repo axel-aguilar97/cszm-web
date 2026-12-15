@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN embuilder build sdl2 --pic
 WORKDIR /src
 
-# ZPL Web: Emscripten 7.0.5 con MAIN_MODULE + ASYNCIFY=1 activa DYNCALLS pero el JS no ve
+# cszm-web: Emscripten 7.0.5 con MAIN_MODULE + ASYNCIFY=1 activa DYNCALLS pero el JS no ve
 # los dynCall_* exportados y reemplaza callbacks (mouse, teclado...) por abort().
 # Si el dynCall no figura como exportado, se usa la tabla directamente (getWasmTableEntry),
 # igual que un build sin DYNCALLS; esos callbacks de eventos no duermen (no usan Asyncify).

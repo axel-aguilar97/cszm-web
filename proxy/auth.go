@@ -1,4 +1,4 @@
-// Cuentas de ZPL Web: login con Discord y sesión firmada.
+// Cuentas de cszm-web: login con Discord y sesión firmada.
 //
 // El navegador nunca ve un token: la sesión vive en una cookie HttpOnly firmada con HMAC-SHA256.
 // POST /rtc exige una sesión válida y el proxy le pasa a xashds el id de la cuenta
@@ -6,11 +6,11 @@
 //
 // Variables de entorno:
 //
-//	ZPL_AUTH_SECRET        clave HMAC de las sesiones (>= 32 caracteres). Vacía = login apagado (cualquiera entra)
-//	ZPL_PUBLIC_URL         URL pública del sitio (ej. https://zpl.example.com); arma el redirect de Discord
+//	CSZM_AUTH_SECRET        clave HMAC de las sesiones (>= 32 caracteres). Vacía = login apagado (cualquiera entra)
+//	CSZM_PUBLIC_URL         URL pública del sitio (ej. https://cszm.example.com); arma el redirect de Discord
 //	DISCORD_CLIENT_ID      app de Discord (https://discord.com/developers/applications)
 //	DISCORD_CLIENT_SECRET  secreto de esa app
-//	ZPL_AUTH_DEV           "1" habilita POST /auth/dev (login sin Discord, SOLO desarrollo local)
+//	CSZM_AUTH_DEV           "1" habilita POST /auth/dev (login sin Discord, SOLO desarrollo local)
 //
 // Rutas:
 //
@@ -20,10 +20,10 @@
 //
 // Login en ventana emergente (para no cortar la partida): con ?popup=1 el callback no redirige.
 // Responde una página mínima que avisa el resultado a la página del juego por BroadcastChannel
-// ("zpl-auth", mismo origen) y se cierra sola.
+// ("cszm-auth", mismo origen) y se cierra sola.
 //
 //	POST /auth/logout            borra la sesión
-//	POST /auth/dev               {"name": "..."} (solo con ZPL_AUTH_DEV=1)
+//	POST /auth/dev               {"name": "..."} (solo con CSZM_AUTH_DEV=1)
 package main
 
 import (
@@ -47,9 +47,9 @@ import (
 )
 
 const (
-	sessionCookie   = "zpl_session"
-	stateCookie     = "zpl_oauth_state"
-	popupCookie     = "zpl_oauth_popup"
+	sessionCookie   = "cszm_session"
+	stateCookie     = "cszm_oauth_state"
+	popupCookie     = "cszm_oauth_popup"
 	sessionLifetime = 7 * 24 * time.Hour
 	discordApi      = "https://discord.com/api/v10"
 	discordAuthUrl  = "https://discord.com/oauth2/authorize"
@@ -75,34 +75,34 @@ type session struct {
 }
 
 func initAuth() {
-	szSecret := os.Getenv("ZPL_AUTH_SECRET")
-	g_szPublicUrl = strings.TrimRight(getEnv("ZPL_PUBLIC_URL", "http://localhost:5173"), "/")
+	szSecret := os.Getenv("CSZM_AUTH_SECRET")
+	g_szPublicUrl = strings.TrimRight(getEnv("CSZM_PUBLIC_URL", "http://localhost:5173"), "/")
 	g_szDiscordId = os.Getenv("DISCORD_CLIENT_ID")
 	g_szDiscordSecret = os.Getenv("DISCORD_CLIENT_SECRET")
-	g_bAuthDev = os.Getenv("ZPL_AUTH_DEV") == "1"
+	g_bAuthDev = os.Getenv("CSZM_AUTH_DEV") == "1"
 	g_bSecureCookies = strings.HasPrefix(g_szPublicUrl, "https://")
 
 	if szSecret == "" {
-		log.Printf("auth: APAGADO (sin ZPL_AUTH_SECRET): cualquiera puede jugar, sin authid de cuenta")
+		log.Printf("auth: APAGADO (sin CSZM_AUTH_SECRET): cualquiera puede jugar, sin authid de cuenta")
 		return
 	}
 	if len(szSecret) < 32 {
-		log.Fatalf("auth: ZPL_AUTH_SECRET debe tener al menos 32 caracteres")
+		log.Fatalf("auth: CSZM_AUTH_SECRET debe tener al menos 32 caracteres")
 	}
 	if !isValidPublicUrl(g_szPublicUrl) {
-		log.Fatalf("auth: ZPL_PUBLIC_URL inválida (%q): tiene que ser http(s)://host[:puerto], ej. http://localhost:5173", g_szPublicUrl)
+		log.Fatalf("auth: CSZM_PUBLIC_URL inválida (%q): tiene que ser http(s)://host[:puerto], ej. http://localhost:5173", g_szPublicUrl)
 	}
 	g_bufAuthSecret = []byte(szSecret)
 	log.Printf("auth: discord %v | dev %v | sitio %s", isDiscordEnabled(), g_bAuthDev, g_szPublicUrl)
 	// Las claves de desarrollo están en el repo (docker-compose.yml): nunca fuera de localhost
 	if strings.HasPrefix(szSecret, "dev-local-only") && !isLocalUrl(g_szPublicUrl) {
-		log.Fatalf("auth: ZPL_AUTH_SECRET es la de desarrollo y el sitio no es local: definir una propia en server/.env")
+		log.Fatalf("auth: CSZM_AUTH_SECRET es la de desarrollo y el sitio no es local: definir una propia en server/.env")
 	}
 	if g_bAuthDev && !isLocalUrl(g_szPublicUrl) {
-		log.Fatalf("auth: ZPL_AUTH_DEV=1 solo se permite con ZPL_PUBLIC_URL local (localhost / 127.0.0.1), no en %s", g_szPublicUrl)
+		log.Fatalf("auth: CSZM_AUTH_DEV=1 solo se permite con CSZM_PUBLIC_URL local (localhost / 127.0.0.1), no en %s", g_szPublicUrl)
 	}
 	if g_bAuthDev {
-		log.Printf("auth: ATENCIÓN ZPL_AUTH_DEV=1: cualquiera puede entrar con el nombre que quiera. Nunca en producción.")
+		log.Printf("auth: ATENCIÓN CSZM_AUTH_DEV=1: cualquiera puede entrar con el nombre que quiera. Nunca en producción.")
 	}
 }
 
@@ -186,7 +186,14 @@ func getRequestSession(r *http.Request) (session, bool) {
 		return session{}, false
 	}
 	sess, err := parseSession(cookie.Value)
-	return sess, err == nil
+	if err != nil {
+		return session{}, false
+	}
+	// Una cuenta de prueba solo vale mientras el login de prueba esté prendido
+	if strings.HasPrefix(sess.Account, "DEV_") && !g_bAuthDev {
+		return session{}, false
+	}
+	return sess, true
 }
 
 func setSessionCookie(w http.ResponseWriter, szAccount, szName string) {
@@ -196,6 +203,7 @@ func setSessionCookie(w http.ResponseWriter, szAccount, szName string) {
 		MaxAge: int(sessionLifetime.Seconds()), HttpOnly: true, Secure: g_bSecureCookies, SameSite: http.SameSiteLaxMode,
 	})
 	log.Printf("auth: sesión iniciada %s", szAccount)
+	dbSaveAccount(szAccount, szName)
 }
 
 func clearCookie(w http.ResponseWriter, szName, szPath string) {
@@ -214,6 +222,8 @@ func handleAuthMe(w http.ResponseWriter, r *http.Request) {
 		"account":   sess.Account,
 		"name":      sess.Name,
 		"providers": map[string]bool{"discord": isAuthEnabled() && isDiscordEnabled(), "dev": isAuthEnabled() && g_bAuthDev},
+		// Acceso al sitio (access.go): la página deshabilita "Jugar" y muestra el motivo
+		"access": map[string]any{"mode": g_szSiteAccess, "denied": checkAccess(r)},
 	})
 }
 
@@ -302,7 +312,7 @@ func writeLoginPopupResult(w http.ResponseWriter, bOk bool, szMessage string) {
 <body style="margin:0;display:grid;place-items:center;height:100vh;background:#0c0f0d;color:#dfe6e1;font:16px system-ui,sans-serif">
 <p>%s</p>
 <script>
-try { new BroadcastChannel("zpl-auth").postMessage(%s); } catch (error) {}
+try { new BroadcastChannel("cszm-auth").postMessage(%s); } catch (error) {}
 setTimeout(function () { window.close(); }, %d);
 </script>
 </body></html>`, html.EscapeString(szText), bufResult, map[bool]int{true: 300, false: 2500}[bOk])

@@ -357,9 +357,142 @@ los mismos hashes. `tsc` limpio.
 **Pendiente:** bajar un mapa cuando el servidor cambia a uno que el jugador no tiene (hoy se bajan todos los del mod
 al entrar); con muchos mapas por mod conviene hacerlo a pedido.
 
+## Limpieza: nombres internos zpl → cszm y arreglos chicos (15/12/2026)
+
+Se renombró todo lo interno (cambia lo decidido en la sección 8): `ZPL`→`CSZM`, `Zpl`→`Cszm`, `zpl`→`cszm`, y los
+textos "ZPL Web" → "cszm-web". Los docs de sesiones anteriores y `prmopts/` quedan como estaban (son historia).
+
+| Antes | Ahora |
+|---|---|
+| variables `ZPL_*` (proxy, compose, entrypoint, `server/.env`) | `CSZM_*` |
+| cvar `sv_zpl_proxy_secret`, paquetes `zplrealip` / `zpldrop` | `sv_cszm_proxy_secret`, `cszmrealip` / `cszmdrop` |
+| motor y cliente: `zplWeb*`, `zplUi*`, `ZplUi`, `Module.zplNet`, `sv_zplweb.c`, `zpl_web.c`, `zpl_web_ui.cpp` | `cszmWeb*`, `cszmUi*`, `CszmUi`, `Module.cszmNet`, `sv_cszmweb.c`, `cszm_web.c`, `cszm_web_ui.cpp` |
+| parches `patches/**/0001-zpl-web.patch` | `0001-cszm-web.patch` |
+| plugins `zpl_web_compat`, `zpl_web_ui_demo`, include `zpl_web_ui.inc`, cvar `zpl_web_disconnect_compat` | `cszm_web_*` |
+| página: claves `zpl-*`, caché `zpl-web-assets-*`, canal `zpl-auth`, `zpl` en DevTools (`?dev`) | `cszm-*`, `cszm-web-assets-*`, `cszm-auth`, `cszm` |
+| cookies `zpl_session`, `zpl_oauth_*` | `cszm_*`: hay que volver a iniciar sesión una vez |
+| rutas `/opt/zpl`, `/var/lib/zpl` en la imagen; usuario y binario `zpl-proxy` | `/opt/cszm`, `/var/lib/cszm`, `cszm-proxy` |
+| `cstrike-zpl.pk3` | `cstrike-cszm.pk3` |
+
+- `web/src/migrate.ts` pasa una vez las claves `zpl-*` guardadas a `cszm-*` (opciones, teclas, apodo, servidor) y borra
+  la caché vieja: los recursos se vuelven a bajar una vez. Borrarlo más adelante.
+- `pack_assets.py` ahora borra de `dist/packs` cualquier `.pk3` que no esté en el manifest (antes solo `map-*`/`mod-*`).
+
+Arreglos:
+- La página cierra el canal si el motor falla al iniciar (antes el proxy guardaba el lugar hasta 2 minutos).
+- El proxy rechaza cookies de cuentas de prueba (`DEV_*`) si `CSZM_AUTH_DEV` no está prendido.
+- `versions.env` apuntaba a `docs/versiones.md`, que no existe: el motivo de un cambio de versión va en el commit.
+- `.gitattributes`: `build/Dockerfile.wasm` se tomaba como binario por la regla `*.wasm` (sin diff en git).
+
+## Ronda 6 — base de datos, hecha (15/12/2026)
+
+Decisión: **MariaDB única + SQL de AMXX en los plugins + proxy para cuentas y baneos al conectar.** AMXX no habla HTTP
+sin módulos de terceros (y tendrían que existir para Linux 32 bits); el módulo `mysql` viene con AMXX y las consultas
+en hilo no frenan el servidor. El proxy igual necesita la base para frenar baneados antes de abrir el canal. Los
+plugins oficiales de AMXX (admin, bans, etc.) **no** se usan: los plugins se hacen propios desde cero.
+
+**Servicio `db`** (`server/docker-compose.yml`): `mariadb:11.8`, volumen `db-data`, sin puertos publicados, fechas en
+UTC. Usuarios (`server/db/init/01-users.sh`, solo al crear el volumen):
+- `cszm_proxy`: dueño del esquema; el proxy aplica las migraciones al arrancar.
+- `cszm_game`: servidores; `SELECT/INSERT/UPDATE/DELETE`, sin `CREATE/ALTER/DROP` (probado: la base rechaza el CREATE).
+- Contraseñas en `server/.env` (`CSZM_DB_ROOT_PASSWORD`, `CSZM_DB_PROXY_PASSWORD`, `CSZM_DB_GAME_PASSWORD`; solo
+  letras, números, `-` y `_`). Sin ellas se usan las de desarrollo, que el proxy rechaza fuera de localhost. La de
+  root no es aleatoria a propósito: MariaDB imprime la aleatoria en el log.
+- Cambiarlas después de creado el volumen: `ALTER USER` dentro de la base (el script de usuarios no vuelve a correr).
+
+**Esquema** (`server/db/migrations/001_base.sql`): `accounts` (solo `DISCORD_*`/`DEV_*`: un invitado nunca está),
+`admins` (cuenta + servidor o todos + permisos en texto libre para los plugins), `bans` (cuenta, o IP para invitados;
+por servidor o global; vencimiento; desbaneo guarda historial), `sanctions_log` (kicks, bans y demás, lo escriben los
+plugins). Migraciones: `server/db/migrations/NNN_*.sql` (común) y `mods/<id>/sql/NNN_*.sql` (tablas de cada mod, con
+su prefijo). Se anotan en `schema_migrations`; una aplicada no se edita, se agrega otra.
+
+**Proxy** (`proxy/db.go`):
+- Login (Discord o de prueba) → crea o actualiza la cuenta. Al entrar a un servidor → `last_seen_at`.
+- `/rtc`: baneo vigente para ese servidor (o global) → 403 con el motivo y el vencimiento, que la página muestra tal
+  cual ("No se pudo entrar: Estás baneado de este servidor. Motivo: ... Es permanente."). Si la base no responde, deja
+  entrar (los plugins siguen aplicando lo suyo).
+- Por pedido: el baneo por IP aplica a **invitados**; una cuenta de Discord se banea por cuenta.
+
+**Servidores**: cada uno recibe `CSZM_SERVER_ID` y el usuario `cszm_game`; `entrypoint.sh` los escribe en
+`addons/amxmodx/configs/cszm_server.ini` (permisos 600, la contraseña no pasa por cvars ni por el log).
+`plugins/common/include/cszm_db.inc` para los plugins propios: `cszmDbTuple()`, `cszmServerId()`, `cszmGetAccount()`,
+`cszmIsGuest()`. El **autologin** ya existe: quien entra con Discord llega al servidor con authid `DISCORD_<id>`
+(firmado por el proxy); un invitado es `GUEST_<n>` y no se le guarda progreso.
+
+**Probado:** usuarios y migración creados; plugin de prueba en `dev-1` leyó la base con `cszm_game` y no pudo crear
+tablas; login de prueba guardó la cuenta; baneo global a la cuenta → 403 con el texto; desbaneado → pasa; baneo por IP
+de invitado solo en `dev-1` → la página mostró el motivo y el mismo invitado entró a `dev-2`; con el login de prueba
+apagado la cookie `DEV_` dejó de valer. Datos y plugin de prueba borrados. `tsc`, `gofmt` y `go vet` limpios.
+
+**Pendiente (para las sesiones de plugins):** los plugins propios de admins, baneos en partida, expulsiones y registro;
+un panel web para admins/baneos queda para más adelante. Nota: `mods/dev` todavía carga plugins oficiales de AMXX
+(`menufront`, `cmdmenu`, `plmenu`, ...) en su `plugins.ini`: se reemplazan en la ronda 5.
+
+## Ronda 7 — producción, preparada y probada en local (15/12/2026)
+
+Sin VPS contratado todavía: todo lo necesario para desplegar quedó listo y se probó en local con el mismo compose.
+Paso a paso para el VPS: `docs/guia_produccion.md`.
+
+**Un solo nodo al principio.** Página, proxy, base y servidores en el mismo VPS. Los "tickets entre sitio y nodo"
+del plan quedan para cuando haya un segundo nodo: con uno solo no hacen falta (el proxy ya es el que autentica).
+
+**Acceso al sitio** (`proxy/access.go`, `CSZM_SITE_ACCESS`):
+- `public` (default en local), `accounts` (cualquiera con sesión) o `allowlist` (solo cuentas de la tabla
+  `site_access`, `002_site_access.sql`). En producción el default es `allowlist`; `public` en un sitio no local se
+  niega a arrancar salvo `CSZM_ALLOW_PUBLIC=1` (para cuando los recursos sean todos propios).
+- El inicio se ve igual; sin acceso, "Jugar" queda deshabilitado con el motivo, `/packs/*` responde 403 (Caddy le
+  pregunta al proxy con `forward_auth` a `/auth/access`) y `/rtc` también. `/auth/me` informa `access`.
+
+**Página en producción** (`server/web/`): imagen con el build de Vite (`npm run build` → `out/web`, sin copiar `dist/`)
+y **Caddy** con HTTPS automático. `/engine` y `/packs` se sirven desde `dist/` del host (los `.pk3` nunca entran en una
+imagen). Encabezados de seguridad, caché larga para `/assets/*`.
+
+**`server/docker-compose.prod.yml`** (encima del de desarrollo): agrega `web`; el proxy pasa a publicar solo
+`8443/udp` (el 8080 queda interno), sin login de prueba, `CSZM_TRUST_FORWARDED=1` (la IP del jugador sale de
+`X-Forwarded-For`, solo si el pedido viene de la red privada de Docker; Caddy descarta el que mande el cliente).
+Todos los secretos son obligatorios (`:?`): sin ellos no arranca.
+
+**Respaldos:** `tools/backup_db.sh` (`mariadb-dump` comprimido en `backups/`, guarda 14; cron diario en la guía;
+`backups/` está en `.gitignore`).
+
+**Probado en local** (proyecto aparte `cszm-prodtest`, borrado después): migraciones 001 y 002; página y `/engine`
+200; `/packs` sin sesión 403 con el texto, con sesión fuera de la lista 403, en la lista 200; 8080 cerrado afuera; un
+`X-Forwarded-For` falso no cambia nada; partida completa por Caddy con una cuenta de la lista (entró como
+`DISCORD_...` y quedó `last_seen_at`); respaldo con las 6 tablas. HTTPS: Caddy sirvió `https://localhost` con su
+certificado local (el navegador integrado no lo acepta, por eso la partida se probó por HTTP); en el VPS el
+certificado es de Let's Encrypt.
+
+**Medición de carga** (Ryzen 5 5600X, 1 núcleo = 100%):
+
+| Qué | CPU | Memoria |
+|---|---|---|
+| servidor con 16 bots jugando (sin hibernar) | ~27% promedio, 32% pico | ~270 MB |
+| servidor con 1 jugador, sin bots | ~12% | ~300 MB |
+| proxy (1 jugador) | ~4% | ~10 MB |
+| base | ~2% | ~100 MB |
+| Caddy | ~0% | ~22 MB |
+
+Un vCPU de VPS rinde menos que un núcleo de este Ryzen (calcular ~el doble): un servidor con 16 bots ≈ medio vCPU.
+**2 vCPU / 4 GB alcanzan para 2–3 servidores con bots** más proxy, base y Caddy; servidores sin bots consumen bastante
+menos. Nota: xashds **hiberna** si solo hay bots (`sv_hibernate_when_empty 1`): con el servidor vacío los bots no
+gastan CPU. Medir de nuevo en el VPS con jugadores reales.
+
+**Pendiente:** contratar el VPS y el dominio y seguir `docs/guia_produccion.md`; protección DDoS (preguntar al
+proveedor por filtrado UDP); tickets entre sitio y nodos cuando haya más de una máquina.
+
+## Ronda 5 — pendiente para otra sesión (pedidos del usuario, 15/12/2026)
+
+Se saltea por ahora (se hacen primero las rondas 6 y 7). Cuando se arme, tener en cuenta:
+- **Bots configurables por mod, y opcionales.** Si se usa YaPB, todo tiene que poder cambiarse fácil desde cada mod
+  (no solo `yb_quota`: dificultad, personalidades, armas, comportamiento, chat, etc.). Va a haber servidores **sin
+  bots**: un mod (o un servidor) tiene que poder no cargar YaPB en absoluto, no solo dejarlo con cupo 0.
+- **Plugins globales para todos los servidores**: algunas herramientas que trae AMXX (no todas; el usuario va a decir
+  cuáles en esa sesión). Van en `plugins/common/` o como plugins de AMXX activados desde la base, con la opción de
+  que un mod los desactive.
+- El mod zombie (ZPL) se arma desde cero en `mods/zombie`.
+
 ## 11. Preguntas abiertas
 
-- ¿Renombrar también los prefijos internos (`ZPL_`, `zplWeb`, `zpl-*`) o dejarlos?
 - ¿El mod "clásico" queda como servidor real o solo como mod de prueba interno?
 - ¿Los servidores de producción van a estar en una sola máquina al principio, o en varias desde el arranque?
 - ¿Baneos por servidor o globales desde el comienzo?

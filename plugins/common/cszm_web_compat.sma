@@ -1,12 +1,12 @@
 /*
-	ZPL Web: compatibilidad de AMXX con xashds
+	cszm-web: compatibilidad de AMXX con xashds
 
 	AMXX 1.10 solo dispara client_disconnected y client_remove si puede interceptar SV_DropClient
 	del motor (ReHLDS o firma de gamedata). En xashds no puede: SV_DropClient tiene otra firma y
 	AMXX lo informa al cargar ("client_disconnected and client_remove forwards have been disabled").
 	El forward deprecado client_disconnect sí se dispara siempre (desde ClientDisconnect).
 
-	Este plugin (con zpl_web_disconnect_compat 1), al recibir client_disconnect, llama a client_disconnected en todos los plugins que
+	Este plugin (con cszm_web_disconnect_compat 1), al recibir client_disconnect, llama a client_disconnected en todos los plugins que
 	lo definen y a client_remove en el frame siguiente (el jugador ya salió). Si AMXX llegara a
 	disparar client_disconnected por su cuenta, se detecta y no se duplica.
 
@@ -16,9 +16,9 @@
 
 #pragma semicolon 1
 
-#define PLUGIN_NAME    "ZPL Web: compat xashds"
+#define PLUGIN_NAME    "cszm-web: compat xashds"
 #define PLUGIN_VERSION "1.0"
-#define PLUGIN_AUTHOR  "ZPL"
+#define PLUGIN_AUTHOR  "CSZM"
 
 new bool:g_bDisconnectedFired[MAX_PLAYERS + 1];
 new g_iPluginSelf;
@@ -30,7 +30,7 @@ public plugin_init()
 	g_iPluginSelf = get_plugin(-1);
 
 	// Poner en 0 si el motor pasa a tener el hook (ReHLDS): AMXX ya dispara client_disconnected
-	g_pCvarEnabled = create_cvar("zpl_web_disconnect_compat", "1");
+	g_pCvarEnabled = create_cvar("cszm_web_disconnect_compat", "1");
 }
 
 public client_connect(id)

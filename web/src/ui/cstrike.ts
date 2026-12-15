@@ -162,12 +162,12 @@ export const BUY_MENU_INSTANT = true;
 // El resto se muestra como enlace para abrir en otra pestaña.
 export const MOTD_URL_HOSTS: string[] = [];
 
-// Comandos que el servidor puede pedir desde botones de sus modales (canal ZplUi). Cualquier otro se rechaza:
+// Comandos que el servidor puede pedir desde botones de sus modales (canal CszmUi). Cualquier otro se rechaza:
 // así un servidor no puede, por ejemplo, rebindear teclas, conectar a otro lado o cerrar el juego.
 export const SERVER_COMMANDS: RegExp[] = [
   /^say(_team)? \/[A-Za-z0-9_.-]+( [A-Za-z0-9_.-]+)*$/,
   /^menuselect [0-9]$/,
-  /^zpl_[a-z0-9_]+( [A-Za-z0-9_.-]+)*$/,
+  /^cszm_[a-z0-9_]+( [A-Za-z0-9_.-]+)*$/,
 ];
 
 // --- Chat (ui/chat.ts)

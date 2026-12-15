@@ -1,0 +1,54 @@
+# cszm-web - producción (VPS). Se usa ENCIMA de docker-compose.yml:
+#   docker compose -f server/docker-compose.yml -f server/docker-compose.prod.yml up -d --build
+# Guía paso a paso: docs/guia_produccion.md. Todo lo marcado con ":?" tiene que estar en server/.env: si falta,
+# docker compose se niega a arrancar (nada de valores de desarrollo en producción).
+#
+# Puertos abiertos al mundo: 80 y 443 (Caddy: página y HTTPS) y 8443/udp (juego, WebRTC). Nada más: la API del
+# proxy, la base y los servidores de juego quedan en la red interna.
+
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: server/web/Dockerfile
+    image: cszm-web/web:prod
+    restart: unless-stopped
+    environment:
+      # Dominio del sitio: Caddy saca el certificado HTTPS solo (el DNS del dominio tiene que apuntar al VPS)
+      CSZM_SITE_ADDRESS: "${CSZM_DOMAIN:?falta CSZM_DOMAIN en server/.env}"
+    volumes:
+      - ../dist:/srv/dist:ro   # motor y .pk3 (dist/ del host)
+      - caddy-data:/data       # certificados
+      - caddy-config:/config
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"   # HTTP/3
+    depends_on: [proxy]
+    networks: [gamenet]
+
+  proxy:
+    environment:
+      CSZM_PUBLIC_IP: "${CSZM_PUBLIC_IP:?falta CSZM_PUBLIC_IP (IP pública del VPS) en server/.env}"
+      CSZM_PUBLIC_URL: "https://${CSZM_DOMAIN:?falta CSZM_DOMAIN en server/.env}"
+      CSZM_AUTH_SECRET: "${CSZM_AUTH_SECRET:?falta CSZM_AUTH_SECRET en server/.env}"
+      CSZM_PROXY_SECRET: "${CSZM_PROXY_SECRET:?falta CSZM_PROXY_SECRET en server/.env}"
+      DISCORD_CLIENT_ID: "${DISCORD_CLIENT_ID:?falta DISCORD_CLIENT_ID en server/.env}"
+      DISCORD_CLIENT_SECRET: "${DISCORD_CLIENT_SECRET:?falta DISCORD_CLIENT_SECRET en server/.env}"
+      CSZM_DB_PASSWORD: "${CSZM_DB_PROXY_PASSWORD:?falta CSZM_DB_PROXY_PASSWORD en server/.env}"
+      CSZM_AUTH_DEV: "0"
+      CSZM_TRUST_FORWARDED: "1"   # detrás de Caddy
+      # Mientras haya recursos de Valve: allowlist (solo cuentas de la tabla site_access)
+      CSZM_SITE_ACCESS: "${CSZM_SITE_ACCESS:-allowlist}"
+    ports: !override
+      - "8443:8443/udp"   # juego (WebRTC): el único puerto del proxy abierto al mundo
+
+  db:
+    environment:
+      MARIADB_ROOT_PASSWORD: "${CSZM_DB_ROOT_PASSWORD:?falta CSZM_DB_ROOT_PASSWORD en server/.env}"
+      CSZM_DB_PROXY_PASSWORD: "${CSZM_DB_PROXY_PASSWORD:?falta CSZM_DB_PROXY_PASSWORD en server/.env}"
+      CSZM_DB_GAME_PASSWORD: "${CSZM_DB_GAME_PASSWORD:?falta CSZM_DB_GAME_PASSWORD en server/.env}"
+
+volumes:
+  caddy-data: {}
+  caddy-config: {}

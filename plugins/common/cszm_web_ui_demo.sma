@@ -1,5 +1,5 @@
 /*
-	ZPL Web: demostración del canal ZplUi (plantillas de modales y widgets del HUD de la página)
+	cszm-web: demostración del canal CszmUi (plantillas de modales y widgets del HUD de la página)
 
 	Comandos (en el chat):
 		/webui       menú con todo lo que se puede probar
@@ -17,20 +17,20 @@
 	Es solo para probar: sacarlo de plugins.ini en el servidor de verdad.
 */
 #include <amxmodx>
-#include <zpl_web_ui>
+#include <cszm_web_ui>
 
 #pragma semicolon 1
 
-#define PLUGIN_NAME    "ZPL Web: demo de UI"
+#define PLUGIN_NAME    "cszm-web: demo de UI"
 #define PLUGIN_VERSION "1.0"
-#define PLUGIN_AUTHOR  "ZPL"
+#define PLUGIN_AUTHOR  "CSZM"
 
 new g_iLevel[MAX_PLAYERS + 1];
 new bool:g_bHudVisible[MAX_PLAYERS + 1];
 
 public plugin_precache()
 {
-	zplUiPrecache();
+	cszmUiPrecache();
 }
 
 public plugin_init()
@@ -58,7 +58,7 @@ showHud(id)
 {
 	new szText[32];
 	formatex(szText, charsmax(szText), "Nivel %d", g_iLevel[id]);
-	zplUiHudSet(id, "nivel", szText, "top-left", "#5fbf7a");
+	cszmUiHudSet(id, "nivel", szText, "top-left", "#5fbf7a");
 }
 
 public cmdMenu(id)
@@ -71,7 +71,7 @@ public cmdMenu(id)
 	add(szData, charsmax(szData), "{^"label^":^"Subir de nivel^",^"detail^":^"widget del HUD^",^"command^":^"say /webui_nivel^"},");
 	add(szData, charsmax(szData), "{^"label^":^"Mostrar u ocultar widgets^",^"command^":^"say /webui_hud^"},");
 	add(szData, charsmax(szData), "{^"label^":^"Comando no permitido^",^"detail^":^"la página lo rechaza^",^"command^":^"quit^"}]}");
-	zplUiOpenModal(id, "menu", szData);
+	cszmUiOpenModal(id, "menu", szData);
 	return PLUGIN_HANDLED;
 }
 
@@ -82,12 +82,12 @@ public cmdInfo(id)
 
 	static szText[1024];
 	formatex(szText, charsmax(szText), "Hola %s.^n^n", szName);
-	add(szText, charsmax(szText), "Este texto lo manda el servidor con zplUiOpenInfo() y viaja partido en varios mensajes de 180 bytes: ");
+	add(szText, charsmax(szText), "Este texto lo manda el servidor con cszmUiOpenInfo() y viaja partido en varios mensajes de 180 bytes: ");
 	add(szText, charsmax(szText), "el cliente los junta y la página lo muestra con la plantilla ^"info^".^n^n");
 	add(szText, charsmax(szText), "Los saltos de línea, las comillas ^"así^" y las barras \ se escapan solas. ");
 	add(szText, charsmax(szText), "Tampoco se puede inyectar HTML: <b>esto no sale en negrita</b>.^n^n");
 	add(szText, charsmax(szText), "Se cierra con 0, Escape o el botón.");
-	zplUiOpenInfo(id, "Mensaje del servidor", szText);
+	cszmUiOpenInfo(id, "Mensaje del servidor", szText);
 	return PLUGIN_HANDLED;
 }
 
@@ -102,18 +102,18 @@ public cmdRank(id)
 	{
 		new szName[32], szNameJson[80];
 		get_user_name(iPlayers[i], szName, charsmax(szName));
-		zplUiJsonString(szName, szNameJson, charsmax(szNameJson));
+		cszmUiJsonString(szName, szNameJson, charsmax(szNameJson));
 		iLength += formatex(szData[iLength], charsmax(szData) - iLength, "%s[^"%d^",%s,^"%d^",^"%d^"]",
 			i ? "," : "", i + 1, szNameJson, g_iLevel[iPlayers[i]], get_user_frags(iPlayers[i]));
 	}
 	formatex(szData[iLength], charsmax(szData) - iLength, "],^"buttons^":[{^"label^":^"Volver^",^"command^":^"say /webui^"}]}");
-	zplUiOpenModal(id, "list", szData);
+	cszmUiOpenModal(id, "list", szData);
 	return PLUGIN_HANDLED;
 }
 
 public cmdAccount(id)
 {
-	zplUiOpenModal(id, "account", "{}");
+	cszmUiOpenModal(id, "account", "{}");
 	return PLUGIN_HANDLED;
 }
 
@@ -124,7 +124,7 @@ public cmdLevel(id)
 	{
 		showHud(id);
 	}
-	client_print(id, print_chat, "[ZPL] Nivel %d", g_iLevel[id]);
+	client_print(id, print_chat, "[CSZM] Nivel %d", g_iLevel[id]);
 	return PLUGIN_HANDLED;
 }
 
@@ -137,7 +137,7 @@ public cmdToggleHud(id)
 	}
 	else
 	{
-		zplUiHudClear(id);
+		cszmUiHudClear(id);
 	}
 	return PLUGIN_HANDLED;
 }
@@ -176,7 +176,7 @@ public taskCenterThree(id)
 
 public cmdColors(id)
 {
-	client_print_color(id, id, "^4[ZPL]^1 Texto normal, ^3tu color de equipo^1 y ^4verde^1. Comillas ^"así^" y <b>sin HTML</b>.");
+	client_print_color(id, id, "^4[CSZM]^1 Texto normal, ^3tu color de equipo^1 y ^4verde^1. Comillas ^"así^" y <b>sin HTML</b>.");
 	return PLUGIN_HANDLED;
 }
 

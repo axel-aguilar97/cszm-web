@@ -1,5 +1,5 @@
 // Chat del juego en la página: mensajes (evento "chat" del cliente, saytext.cpp) y campo para escribir
-// (evento "chat" del motor al hacer messagemode/messagemode2, zpl_web.c: zplWebOpenChat).
+// (evento "chat" del motor al hacer messagemode/messagemode2, cszm_web.c: cszmWebOpenChat).
 // Colores de CS en los textos ya armados: ver colors.ts.
 
 import { onUi } from './bridge';

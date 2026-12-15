@@ -13,18 +13,24 @@ services:
     platform: linux/386
     restart: unless-stopped
     environment:
-      ZPL_SERVER_NAME: "cszm-web - DEV"
-      ZPL_MAX_PLAYERS: "32"
-      ZPL_START_MAP: "de_dust2"
+      CSZM_SERVER_NAME: "cszm-web - DEV"
+      CSZM_MAX_PLAYERS: "32"
+      CSZM_START_MAP: "de_dust2"
       # Secreto proxy <-> servidor (IP real y cuenta) y rcon: de server/.env (rcon vacío = apagado)
-      ZPL_PROXY_SECRET: "${ZPL_PROXY_SECRET:-dev-local-only}"
-      ZPL_RCON_PASSWORD: "${ZPL_RCON_PASSWORD:-}"
+      CSZM_PROXY_SECRET: "${CSZM_PROXY_SECRET:-dev-local-only}"
+      CSZM_RCON_PASSWORD: "${CSZM_RCON_PASSWORD:-}"
+      # Id de este servidor (baneos y admins por servidor) y base de datos para los plugins (cszm_db.inc)
+      CSZM_SERVER_ID: "dev-1"
+      CSZM_DB_HOST: "db"
+      CSZM_DB_NAME: "cszm"
+      CSZM_DB_USER: "cszm_game"
+      CSZM_DB_PASSWORD: "${CSZM_DB_GAME_PASSWORD:-dev-local-only-db-game}"
     volumes:
       # Recursos de Valve: solo lectura, nunca dentro de la imagen
       - ../assets/valve:/game/valve:ro
       - ../assets/cstrike:/game/cstrike:ro
       # Vistable y experiencia de YaPB de este servidor
-      - yapb-dev-1:/var/lib/zpl/yapb-train
+      - yapb-dev-1:/var/lib/cszm/yapb-train
     networks: [gamenet]
     # Sin "ports": solo el proxy lo alcanza por la red interna
 
@@ -34,18 +40,24 @@ services:
     platform: linux/386
     restart: unless-stopped
     environment:
-      ZPL_SERVER_NAME: "cszm-web - DEV 2"
-      ZPL_MAX_PLAYERS: "16"
-      ZPL_START_MAP: "de_dust2"
+      CSZM_SERVER_NAME: "cszm-web - DEV 2"
+      CSZM_MAX_PLAYERS: "16"
+      CSZM_START_MAP: "de_dust2"
       # Secreto proxy <-> servidor (IP real y cuenta) y rcon: de server/.env (rcon vacío = apagado)
-      ZPL_PROXY_SECRET: "${ZPL_PROXY_SECRET:-dev-local-only}"
-      ZPL_RCON_PASSWORD: "${ZPL_RCON_PASSWORD:-}"
+      CSZM_PROXY_SECRET: "${CSZM_PROXY_SECRET:-dev-local-only}"
+      CSZM_RCON_PASSWORD: "${CSZM_RCON_PASSWORD:-}"
+      # Id de este servidor (baneos y admins por servidor) y base de datos para los plugins (cszm_db.inc)
+      CSZM_SERVER_ID: "dev-2"
+      CSZM_DB_HOST: "db"
+      CSZM_DB_NAME: "cszm"
+      CSZM_DB_USER: "cszm_game"
+      CSZM_DB_PASSWORD: "${CSZM_DB_GAME_PASSWORD:-dev-local-only-db-game}"
     volumes:
       # Recursos de Valve: solo lectura, nunca dentro de la imagen
       - ../assets/valve:/game/valve:ro
       - ../assets/cstrike:/game/cstrike:ro
       # Vistable y experiencia de YaPB de este servidor
-      - yapb-dev-2:/var/lib/zpl/yapb-train
+      - yapb-dev-2:/var/lib/cszm/yapb-train
     networks: [gamenet]
     # Sin "ports": solo el proxy lo alcanza por la red interna
 

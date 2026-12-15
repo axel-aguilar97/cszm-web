@@ -18,7 +18,7 @@ export interface ServerPicker {
   setLocked(bLocked: boolean): void; // mientras carga o se juega: sin cambiar de servidor ni pedir la lista
 }
 
-const SERVER_KEY = 'zpl-server';
+const SERVER_KEY = 'cszm-server';
 const REFRESH_MS = 5000;
 
 interface ServerRow {

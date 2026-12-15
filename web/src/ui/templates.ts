@@ -1,4 +1,4 @@
-// Plantillas de los modales que abre el servidor (canal ZplUi, evento "srv.modal"). El servidor manda
+// Plantillas de los modales que abre el servidor (canal CszmUi, evento "srv.modal"). El servidor manda
 // {"template": "...", "data": {...}} y la plantilla arma el modal. El texto siempre va como texto (sin HTML).
 // Un mod suma las suyas con registerTemplate().
 

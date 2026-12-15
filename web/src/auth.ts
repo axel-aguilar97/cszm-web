@@ -5,6 +5,8 @@ export interface AuthState {
   account: string; // authid en el servidor: DISCORD_<id> o DEV_<nombre> (sin sesión: invitado GUEST_<n>)
   name: string;
   providers: { discord: boolean; dev: boolean };
+  // Acceso al sitio (proxy/access.go): denied vacío = puede jugar; si no, el motivo para mostrar
+  access?: { mode: string; denied: string };
 }
 
 const AUTH_OFF: AuthState = { logged: false, account: '', name: '', providers: { discord: false, dev: false } };
@@ -34,7 +36,7 @@ export function openDiscordLoginPopup(): boolean {
   const iTop = Math.max(0, Math.round(window.screenY + (window.outerHeight - iHeight) / 2));
   const popup = window.open(
     '/auth/discord/login?popup=1',
-    'zpl-login',
+    'cszm-login',
     `popup,width=${iWidth},height=${iHeight},left=${iLeft},top=${iTop}`,
   );
   if (!popup) {
@@ -53,7 +55,7 @@ export function onLoginResult(onResult: (result: LoginResult) => void): void {
   if (typeof BroadcastChannel === 'undefined') {
     return;
   }
-  const channel = new BroadcastChannel('zpl-auth');
+  const channel = new BroadcastChannel('cszm-auth');
   channel.onmessage = (event: MessageEvent<{ type?: string; ok?: boolean; message?: string }>) => {
     if (event.data?.type === 'login') {
       onResult({ ok: event.data.ok === true, message: String(event.data.message ?? '') });

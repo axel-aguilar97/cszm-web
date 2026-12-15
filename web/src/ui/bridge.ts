@@ -1,10 +1,10 @@
-// Eventos "ui" del cliente del juego (cs16-client, cl_dll/hud/zpl_web_ui.cpp):
-//   Module.zplOnEvent('ui', '<tipo>\t<json>')
+// Eventos "ui" del cliente del juego (cs16-client, cl_dll/hud/cszm_web_ui.cpp):
+//   Module.cszmOnEvent('ui', '<tipo>\t<json>')
 // Cada parte de la UI se registra para los tipos que le interesan.
 
 export type UiHandler = (data: Record<string, unknown>) => void;
 
-// Versión del formato que entiende la página (ZPL_UI_VERSION en el cliente)
+// Versión del formato que entiende la página (CSZM_UI_VERSION en el cliente)
 export const UI_VERSION = 1;
 
 const g_mapHandlers = new Map<string, UiHandler[]>();

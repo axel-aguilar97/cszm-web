@@ -1,5 +1,5 @@
 // Panel de espectador abajo al centro: nombre del observado en el color de su equipo, barra de vida con %
-// y el modo actual. Puntaje y tiempo ya están en la barra superior. Evento "spec" de zpl_web_ui.cpp.
+// y el modo actual. Puntaje y tiempo ya están en la barra superior. Evento "spec" de cszm_web_ui.cpp.
 
 import { onUi } from './bridge';
 import { SPEC_MODES, TEAM_CT, TEAM_T } from './cstrike';

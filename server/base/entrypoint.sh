@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Arma los directorios del juego en cada arranque:
 #   /game/valve, /game/cstrike  -> recursos de Valve montados en solo lectura (assets/ local)
-#   /opt/zpl/overlay            -> ReGameDLL, addons, configs y plugins propios (encima)
+#   /opt/cszm/overlay            -> ReGameDLL, addons, configs y plugins propios (encima)
 set -euo pipefail
 
 szInstall=/opt/xashds
@@ -18,7 +18,7 @@ for szGame in valve cstrike; do
 done
 
 # El overlay reemplaza los enlaces por archivos reales (copia, no enlace)
-cp -r --remove-destination /opt/zpl/overlay/. "$szInstall/"
+cp -r --remove-destination /opt/cszm/overlay/. "$szInstall/"
 # Algunos tar traen directorios sin permiso de escritura/ejecución (ej. yapb/data/train)
 chmod -R u+rwX "$szInstall/cstrike/addons"
 mkdir -p "$szInstall/cstrike/logs" "$szInstall/cstrike/addons/amxmodx/logs"
@@ -27,7 +27,7 @@ mkdir -p "$szInstall/cstrike/logs" "$szInstall/cstrike/addons/amxmodx/logs"
 # cstrike/ se rearma en cada arranque, sin esto la vistable se reconstruía siempre (~5 min de CPU y bots que ven
 # peor mientras tanto). Se guarda en un volumen (docker-compose.yml) y data/train pasa a ser un enlace a él.
 szYapbTrain="$szInstall/cstrike/addons/yapb/data/train"
-szYapbStore=/var/lib/zpl/yapb-train
+szYapbStore=/var/lib/cszm/yapb-train
 if [[ -d "$szYapbStore" && -w "$szYapbStore" ]]; then
 	if [[ -d "$szYapbTrain" && ! -L "$szYapbTrain" ]]; then
 		cp -rn "$szYapbTrain/." "$szYapbStore/" # lo que trae YaPB, sin pisar lo ya calculado
@@ -58,20 +58,32 @@ fi
 
 # Datos de esta instancia (docker-compose.yml): nombre visible, cupo y mapa inicial. server.cfg es del mod y se
 # ejecuta en cada cambio de mapa; termina con "exec instance.cfg", así el nombre de la instancia gana siempre.
-szServerName="${ZPL_SERVER_NAME:-cszm-web}"
+szServerName="${CSZM_SERVER_NAME:-cszm-web}"
 szServerName="${szServerName//[\"\\;]/}" # sin comillas, barras ni ";" (romperían el cfg)
 printf '// Generado por entrypoint.sh en cada arranque\nhostname "%s"\n' "$szServerName" > "$szInstall/cstrike/instance.cfg"
-listInstance=(+maxplayers "${ZPL_MAX_PLAYERS:-32}" +map "${ZPL_START_MAP:-de_dust2}")
+# Id del servidor y base de datos para los plugins propios (plugins/common/include/cszm_db.inc). Archivo solo legible
+# por el usuario del servidor; la contraseña no se imprime ni pasa por cvars (cvarlist no la muestra).
+szServerConfig="$szInstall/cstrike/addons/amxmodx/configs/cszm_server.ini"
+(
+	umask 077
+	printf '; Generado por entrypoint.sh en cada arranque (variables CSZM_* de docker compose)\n' > "$szServerConfig"
+	for szPair in "server_id=${CSZM_SERVER_ID:-}" "db_host=${CSZM_DB_HOST:-}" "db_name=${CSZM_DB_NAME:-}" \
+		"db_user=${CSZM_DB_USER:-}" "db_password=${CSZM_DB_PASSWORD:-}"; do
+		printf '%s\n' "${szPair//[$'\r\n']/}" >> "$szServerConfig"
+	done
+)
+echo "Servidor ${CSZM_SERVER_ID:-?}: base de datos $([[ -n ${CSZM_DB_HOST:-} ]] && echo "en ${CSZM_DB_HOST}" || echo "apagada")"
+listInstance=(+maxplayers "${CSZM_MAX_PLAYERS:-32}" +map "${CSZM_START_MAP:-de_dust2}")
 
 szBinary="$szInstall/xash"
 [[ -x "$szBinary" ]] || szBinary="$(find "$szInstall" -maxdepth 1 -type f -perm -u+x -name 'xash*' | head -n1)"
-# Secreto compartido con zpl-proxy (IP real de los jugadores web); no se imprime
+# Secreto compartido con cszm-proxy (IP real de los jugadores web); no se imprime
 listExtra=()
-if [[ -n "${ZPL_PROXY_SECRET:-}" ]]; then
-	listExtra+=(+sv_zpl_proxy_secret "$ZPL_PROXY_SECRET")
+if [[ -n "${CSZM_PROXY_SECRET:-}" ]]; then
+	listExtra+=(+sv_cszm_proxy_secret "$CSZM_PROXY_SECRET")
 fi
 bProxy=$([[ ${#listExtra[@]} -gt 0 ]] && echo si || echo no)
 # rcon (también llega por el proxy desde la consola del juego); no se imprime
-listExtra+=(+rcon_password "${ZPL_RCON_PASSWORD:-}")
-echo "Iniciando $szBinary (mod ${ZPL_MOD:-?}, \"$szServerName\", ${listInstance[*]}) $* (IP real por proxy: $bProxy, rcon: $([[ -n ${ZPL_RCON_PASSWORD:-} ]] && echo si || echo no))"
+listExtra+=(+rcon_password "${CSZM_RCON_PASSWORD:-}")
+echo "Iniciando $szBinary (mod ${CSZM_MOD:-?}, \"$szServerName\", ${listInstance[*]}) $* (IP real por proxy: $bProxy, rcon: $([[ -n ${CSZM_RCON_PASSWORD:-} ]] && echo si || echo no))"
 exec "$szBinary" -dedicated -game cstrike -port 27015 "${listExtra[@]}" "${listInstance[@]}" "$@"

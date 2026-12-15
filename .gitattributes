@@ -6,6 +6,8 @@
 *.gz binary
 *.xz binary
 *.wasm binary
+# Dockerfile.wasm es texto (la regla *.wasm de arriba lo tomaba como binario)
+Dockerfile.wasm text diff merge eol=lf
 *.so binary
 *.amxx binary
 

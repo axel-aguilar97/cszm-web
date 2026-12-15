@@ -1,5 +1,5 @@
 diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
-index 86a19cf9..7ce611bc 100644
+index 86a19cf9..d93f7b1f 100644
 --- a/engine/client/cl_main.c
 +++ b/engine/client/cl_main.c
 @@ -24,6 +24,15 @@ GNU General Public License for more details.
@@ -7,13 +7,13 @@ index 86a19cf9..7ce611bc 100644
  #include "pm_local.h"
  #include "multi_emulator.h"
 +#if XASH_EMSCRIPTEN
-+#include "platform/emscripten/zpl_web.h" // ZPL Web: eventos para la página
++#include "platform/emscripten/cszm_web.h" // cszm-web: eventos para la página
 +#endif
 +
 +#if XASH_EMSCRIPTEN
-+// ZPL Web: true mientras CL_Reconnect_f desconecta para volver a entrar (cambio de mapa).
++// cszm-web: true mientras CL_Reconnect_f desconecta para volver a entrar (cambio de mapa).
 +// Ese CL_Disconnect no es una salida: la página no debe volver al inicio.
-+static qboolean g_bZplWebReconnecting = false;
++static qboolean g_bCszmWebReconnecting = false;
 +#endif
  
  #define CL_CONNECTION_TIMEOUT 15.0f
@@ -23,7 +23,7 @@ index 86a19cf9..7ce611bc 100644
  	{
  		cls.state = ca_active;
 +#if XASH_EMSCRIPTEN
-+		zplWebEvent( "active", NULL );
++		cszmWebEvent( "active", NULL );
 +#endif
  		cls.changelevel = false;		// changelevel is done
  		cls.changedemo = false;		// changedemo is done
@@ -33,16 +33,16 @@ index 86a19cf9..7ce611bc 100644
  	cls.net_protocol = PROTO_CURRENT;
  
 +#if XASH_EMSCRIPTEN
-+	if( g_bZplWebReconnecting )
++	if( g_bCszmWebReconnecting )
 +	{
-+		// ZPL Web: cambio de mapa (el servidor mandó "reconnect"); el motor vuelve a conectarse solo.
++		// cszm-web: cambio de mapa (el servidor mandó "reconnect"); el motor vuelve a conectarse solo.
 +		// Tampoco se abre el menú principal de mainui: la página tapa el motor hasta el próximo "active".
-+		zplWebEvent( "changelevel", NULL );
++		cszmWebEvent( "changelevel", NULL );
 +		return;
 +	}
 +
-+	// ZPL Web: la página vuelve al inicio en vez de mostrar el menú del juego
-+	zplWebEvent( "disconnected", NULL );
++	// cszm-web: la página vuelve al inicio en vez de mostrar el menú del juego
++	cszmWebEvent( "disconnected", NULL );
 +#endif
 +
  	// back to menu in non-developer mode
@@ -54,9 +54,9 @@ index 86a19cf9..7ce611bc 100644
  		if( cls.state >= ca_connected )
 +		{
 +#if XASH_EMSCRIPTEN
-+			g_bZplWebReconnecting = true;
++			g_bCszmWebReconnecting = true;
 +			CL_Disconnect();
-+			g_bZplWebReconnecting = false;
++			g_bCszmWebReconnecting = false;
 +#else
  			CL_Disconnect();
 +#endif
@@ -68,7 +68,7 @@ index 86a19cf9..7ce611bc 100644
  {
  	char formatted_msg[MAX_VA_STRING];
  
-+	formatted_msg[0] = '\0'; // ZPL Web: con "disconnect" (S2C_REJECT) no se armaba ningún mensaje y se usaba basura
++	formatted_msg[0] = '\0'; // cszm-web: con "disconnect" (S2C_REJECT) no se armaba ningún mensaje y se usaba basura
 +
  	if( !CL_IsFromConnectingServer( from ))
  		return;
@@ -81,14 +81,14 @@ index 86a19cf9..7ce611bc 100644
 +		return;
 +
 +#if XASH_EMSCRIPTEN
-+	zplWebEvent( "error", formatted_msg );
++	cszmWebEvent( "error", formatted_msg );
 +#endif
 +
  	// in case we're in console or it's classic mainui which doesn't support messageboxes
  	if( !UI_IsVisible() || !UI_ShowMessageBox( formatted_msg ))
  		Msg( "%s\n", formatted_msg );
 diff --git a/engine/client/cl_netgraph.c b/engine/client/cl_netgraph.c
-index fa40bf1a..49efe10d 100644
+index fa40bf1a..e14c60c4 100644
 --- a/engine/client/cl_netgraph.c
 +++ b/engine/client/cl_netgraph.c
 @@ -648,8 +648,11 @@ void SCR_DrawNetGraph( void )
@@ -96,7 +96,7 @@ index fa40bf1a..49efe10d 100644
  	int   graphtype;
  
 +#if !XASH_EMSCRIPTEN
-+	// ZPL Web: sin consola, net_graph sigue disponible (lo activa Opciones > Video)
++	// cszm-web: sin consola, net_graph sigue disponible (lo activa Opciones > Video)
  	if( !host.allow_console )
  		return;
 +#endif
@@ -104,7 +104,7 @@ index fa40bf1a..49efe10d 100644
  	if( cls.state != ca_active )
  		return;
 diff --git a/engine/client/console.c b/engine/client/console.c
-index 8afd70bd..b1427dda 100644
+index 8afd70bd..6160ffd2 100644
 --- a/engine/client/console.c
 +++ b/engine/client/console.c
 @@ -15,6 +15,9 @@ GNU General Public License for more details.
@@ -112,7 +112,7 @@ index 8afd70bd..b1427dda 100644
  #include "common.h"
  #include "client.h"
 +#if XASH_EMSCRIPTEN
-+#include "platform/emscripten/zpl_web.h" // ZPL Web: el chat se escribe en la página
++#include "platform/emscripten/cszm_web.h" // cszm-web: el chat se escribe en la página
 +#endif
  #include "keydefs.h"
  #include "protocol.h"		// get the protocol version
@@ -122,7 +122,7 @@ index 8afd70bd..b1427dda 100644
  	else Q_strncpy( con.chat_cmd, "say", sizeof( con.chat_cmd ));
  
 +#if XASH_EMSCRIPTEN
-+	if( zplWebOpenChat( con.chat_cmd ))
++	if( cszmWebOpenChat( con.chat_cmd ))
 +		return;
 +#endif
  	Key_SetKeyDest( key_message );
@@ -133,14 +133,14 @@ index 8afd70bd..b1427dda 100644
  
  	Q_strncpy( con.chat_cmd, "say_team", sizeof( con.chat_cmd ));
 +#if XASH_EMSCRIPTEN
-+	if( zplWebOpenChat( con.chat_cmd ))
++	if( cszmWebOpenChat( con.chat_cmd ))
 +		return;
 +#endif
  	Key_SetKeyDest( key_message );
  }
  
 diff --git a/engine/client/dll_int/cl_gameui.c b/engine/client/dll_int/cl_gameui.c
-index 57b4dadf..11b65fcc 100644
+index 57b4dadf..d375152f 100644
 --- a/engine/client/dll_int/cl_gameui.c
 +++ b/engine/client/dll_int/cl_gameui.c
 @@ -20,6 +20,10 @@ GNU General Public License for more details.
@@ -149,7 +149,7 @@ index 57b4dadf..11b65fcc 100644
  #include "vid_common.h"
 +#if XASH_EMSCRIPTEN
 +#include <emscripten.h>
-+#include "platform/emscripten/zpl_web.h" // ZPL Web: eventos para la página
++#include "platform/emscripten/cszm_web.h" // cszm-web: eventos para la página
 +#endif
  
  static void 	UI_UpdateUserinfo( void );
@@ -159,7 +159,7 @@ index 57b4dadf..11b65fcc 100644
  static void UI_ToggleAllowConsole_f( void )
  {
 +#if XASH_EMSCRIPTEN
-+	// ZPL Web: un bind o un cfg no puede desbloquear la consola si el motor no arrancó con -console
++	// cszm-web: un bind o un cfg no puede desbloquear la consola si el motor no arrancó con -console
 +	if( !host.allow_console_init )
 +		return;
 +#endif
@@ -171,9 +171,9 @@ index 57b4dadf..11b65fcc 100644
  }
  
 +#if XASH_EMSCRIPTEN
-+// ZPL Web: 1 si el jugador está jugando (sin consola, chat ni menús del juego como el de compra).
++// cszm-web: 1 si el jugador está jugando (sin consola, chat ni menús del juego como el de compra).
 +// La página lo usa para saber si perder el puntero fue un Escape del jugador o un menú del juego.
-+EMSCRIPTEN_KEEPALIVE int zplWebIsInGame( void )
++EMSCRIPTEN_KEEPALIVE int cszmWebIsInGame( void )
 +{
 +	return cls.state == ca_active && cls.key_dest == key_game;
 +}
@@ -182,10 +182,10 @@ index 57b4dadf..11b65fcc 100644
  void UI_SetActiveMenu( qboolean fActive )
  {
 +#if XASH_EMSCRIPTEN
-+	// ZPL Web: en partida, el menú es el de la página (Volver, Opciones, Salir...)
++	// cszm-web: en partida, el menú es el de la página (Volver, Opciones, Salir...)
 +	if( fActive && cls.state == ca_active )
 +	{
-+		zplWebEvent( "menu", NULL );
++		cszmWebEvent( "menu", NULL );
 +		return;
 +	}
 +#endif
@@ -193,7 +193,7 @@ index 57b4dadf..11b65fcc 100644
  	{
  		if( !fActive )
 diff --git a/engine/client/input/in_keys.c b/engine/client/input/in_keys.c
-index 82f733b2..29850c03 100644
+index 82f733b2..55c3ec0f 100644
 --- a/engine/client/input/in_keys.c
 +++ b/engine/client/input/in_keys.c
 @@ -18,6 +18,9 @@ GNU General Public License for more details.
@@ -201,7 +201,7 @@ index 82f733b2..29850c03 100644
  #include "vgui_draw.h"
  #include "platform/platform.h"
 +#if XASH_EMSCRIPTEN
-+#include "platform/emscripten/zpl_web.h" // ZPL Web: avisa a la página a dónde va el teclado
++#include "platform/emscripten/cszm_web.h" // cszm-web: avisa a la página a dónde va el teclado
 +#endif
  
  typedef struct
@@ -212,14 +212,14 @@ index 82f733b2..29850c03 100644
  	}
 +
 +#if XASH_EMSCRIPTEN
-+	// ZPL Web: la página no abre su menú de compra con la B mientras se escribe en el chat o la consola
++	// cszm-web: la página no abre su menú de compra con la B mientras se escribe en el chat o la consola
 +	{
 +		static int iLastDest = -1;
 +		static const char *szDestNames[] = { "console", "game", "menu", "message" }; // orden de keydest_t
 +		if( cls.key_dest != iLastDest && cls.key_dest >= 0 && cls.key_dest < (int)ARRAYSIZE( szDestNames ))
 +		{
 +			iLastDest = cls.key_dest;
-+			zplWebEvent( "keydest", szDestNames[cls.key_dest] );
++			cszmWebEvent( "keydest", szDestNames[cls.key_dest] );
 +		}
 +	}
 +#endif
@@ -227,7 +227,7 @@ index 82f733b2..29850c03 100644
  
  /*
 diff --git a/engine/client/parse/cl_parse.c b/engine/client/parse/cl_parse.c
-index 2aaa0547..82c207d9 100644
+index 2aaa0547..b0414814 100644
 --- a/engine/client/parse/cl_parse.c
 +++ b/engine/client/parse/cl_parse.c
 @@ -914,7 +914,12 @@ static void CL_ParseServerData( sizebuf_t *msg, connprotocol_t proto )
@@ -235,7 +235,7 @@ index 2aaa0547..82c207d9 100644
  	{
  		// allow console in multiplayer games
 +#if XASH_EMSCRIPTEN
-+		// ZPL Web: la consola queda cerrada para los jugadores; solo se abre con -console (?dev en la página)
++		// cszm-web: la consola queda cerrada para los jugadores; solo se abre con -console (?dev en la página)
 +		host.allow_console = host.allow_console_init;
 +#else
  		host.allow_console = true;
@@ -244,7 +244,7 @@ index 2aaa0547..82c207d9 100644
  		// loading user settings
  		CSCR_LoadDefaultCVars( "user.scr" );
 diff --git a/engine/client/parse/cl_qparse.c b/engine/client/parse/cl_qparse.c
-index 5d315042..330d9a7e 100644
+index 5d315042..a9e7c3ee 100644
 --- a/engine/client/parse/cl_qparse.c
 +++ b/engine/client/parse/cl_qparse.c
 @@ -220,7 +220,12 @@ static void CL_ParseQuakeServerInfo( sizebuf_t *msg )
@@ -252,7 +252,7 @@ index 5d315042..330d9a7e 100644
  	{
  		// allow console in multiplayer games
 +#if XASH_EMSCRIPTEN
-+		// ZPL Web: la consola queda cerrada para los jugadores; solo se abre con -console (?dev en la página)
++		// cszm-web: la consola queda cerrada para los jugadores; solo se abre con -console (?dev en la página)
 +		host.allow_console = host.allow_console_init;
 +#else
  		host.allow_console = true;
@@ -261,7 +261,7 @@ index 5d315042..330d9a7e 100644
  		// loading user settings
  		CSCR_LoadDefaultCVars( "user.scr" );
 diff --git a/engine/client/sound/voice.c b/engine/client/sound/voice.c
-index c44345d0..6d5d4792 100644
+index c44345d0..4af48fdb 100644
 --- a/engine/client/sound/voice.c
 +++ b/engine/client/sound/voice.c
 @@ -21,6 +21,9 @@ GNU General Public License for more details.
@@ -279,9 +279,9 @@ index c44345d0..6d5d4792 100644
  static void Voice_StartChannel( uint samples, byte *data, int entnum );
  
 +#if XASH_EMSCRIPTEN
-+// ZPL Web: contadores para comprobar la voz desde la consola del navegador (zpl.voiceStats())
-+static int g_iZplVoiceSentPackets = 0;
-+static int g_iZplVoiceRecvSamples = 0;
++// cszm-web: contadores para comprobar la voz desde la consola del navegador (cszm.voiceStats())
++static int g_iCszmVoiceSentPackets = 0;
++static int g_iCszmVoiceRecvSamples = 0;
 +#endif
 +
  /*
@@ -293,7 +293,7 @@ index c44345d0..6d5d4792 100644
  	if( samples > 0 )
 +	{
 +#if XASH_EMSCRIPTEN
-+		g_iZplVoiceRecvSamples += samples;
++		g_iCszmVoiceRecvSamples += samples;
 +#endif
  		Voice_StartChannel( samples, voice.decompress_buffer, ent );
 +	}
@@ -305,7 +305,7 @@ index c44345d0..6d5d4792 100644
  			MSG_WriteShort( &cls.datagram, packet_size );
  			MSG_WriteBytes( &cls.datagram, voice.compress_buffer, packet_size );
 +#if XASH_EMSCRIPTEN
-+			g_iZplVoiceSentPackets++;
++			g_iCszmVoiceSentPackets++;
 +#endif
  		}
  		return;
@@ -315,7 +315,7 @@ index c44345d0..6d5d4792 100644
  		MSG_WriteShort( &cls.datagram, size );
  		MSG_WriteBytes( &cls.datagram, voice.compress_buffer, size );
 +#if XASH_EMSCRIPTEN
-+		g_iZplVoiceSentPackets++;
++		g_iCszmVoiceSentPackets++;
 +#endif
  	}
  }
@@ -326,34 +326,34 @@ index c44345d0..6d5d4792 100644
  
 +#if XASH_EMSCRIPTEN
 +/*
-+ZPL Web: el micrófono solo se abre si el jugador lo habilita en la web (el navegador pide permiso).
++cszm-web: el micrófono solo se abre si el jugador lo habilita en la web (el navegador pide permiso).
 +Escuchar a los demás no lo necesita y queda siempre activo.
 +*/
-+static qboolean g_bZplMicAllowed = false;
++static qboolean g_bCszmMicAllowed = false;
 +
-+EMSCRIPTEN_KEEPALIVE void zplVoiceSetMicAllowed( int bAllowed )
++EMSCRIPTEN_KEEPALIVE void cszmVoiceSetMicAllowed( int bAllowed )
 +{
-+	g_bZplMicAllowed = bAllowed != 0;
++	g_bCszmMicAllowed = bAllowed != 0;
 +
-+	if( !g_bZplMicAllowed && voice.device_opened )
++	if( !g_bCszmMicAllowed && voice.device_opened )
 +	{
 +		Voice_RecordStop();
 +		VoiceCapture_Shutdown(); // libera el micrófono (el navegador apaga su indicador)
 +		voice.device_opened = false;
 +	}
-+	else if( g_bZplMicAllowed && voice.initialized && !voice.device_opened )
++	else if( g_bCszmMicAllowed && voice.initialized && !voice.device_opened )
 +	{
 +		voice.device_opened = VoiceCapture_Init();
 +	}
 +}
 +
 +// 0: paquetes de voz enviados, 1: muestras de voz recibidas y decodificadas, 2: micrófono abierto
-+EMSCRIPTEN_KEEPALIVE int zplVoiceGetStat( int iWhich )
++EMSCRIPTEN_KEEPALIVE int cszmVoiceGetStat( int iWhich )
 +{
 +	switch( iWhich )
 +	{
-+	case 0: return g_iZplVoiceSentPackets;
-+	case 1: return g_iZplVoiceRecvSamples;
++	case 0: return g_iCszmVoiceSentPackets;
++	case 1: return g_iCszmVoiceRecvSamples;
 +	case 2: return voice.device_opened ? 1 : 0;
 +	default: return 0;
 +	}
@@ -368,7 +368,7 @@ index c44345d0..6d5d4792 100644
  	}
  
 +#if XASH_EMSCRIPTEN
-+	voice.device_opened = g_bZplMicAllowed ? VoiceCapture_Init() : false;
++	voice.device_opened = g_bCszmMicAllowed ? VoiceCapture_Init() : false;
 +
 +	if( !voice.device_opened )
 +		Con_Printf( "Voice: micrófono desactivado (se activa desde la web o con F2)\n" );
@@ -382,14 +382,14 @@ index c44345d0..6d5d4792 100644
  	voice.initialized = true;
  	return true;
 diff --git a/engine/common/host.c b/engine/common/host.c
-index 42ae8050..7a7f13da 100644
+index 42ae8050..d90ebdbe 100644
 --- a/engine/common/host.c
 +++ b/engine/common/host.c
 @@ -23,6 +23,7 @@ GNU General Public License for more details.
  #endif
  #if XASH_EMSCRIPTEN
  #include <emscripten/emscripten.h>
-+#include "platform/emscripten/zpl_web.h"
++#include "platform/emscripten/cszm_web.h"
  #endif
  #include "common.h"
  #include "base_cmd.h"
@@ -398,7 +398,7 @@ index 42ae8050..7a7f13da 100644
  	}
  
 +#if XASH_EMSCRIPTEN
-+	// ZPL Web: nunca esperar girando; el bucle ya cede en cada vuelta (zplWebWaitFrame)
++	// cszm-web: nunca esperar girando; el bucle ya cede en cada vuelta (cszmWebWaitFrame)
 +	return 0;
 +#endif
 +
@@ -410,7 +410,7 @@ index 42ae8050..7a7f13da 100644
  	if( sleep <= 0 ) // no sleeps between frames, much simpler code
  	{
 +#if XASH_EMSCRIPTEN
-+		// ZPL Web: el bucle despierta solo con cada refresco de la pantalla (requestAnimationFrame).
++		// cszm-web: el bucle despierta solo con cada refresco de la pantalla (requestAnimationFrame).
 +		// Comparando el dt suelto, fps_max 100 en 240 Hz daba 80 FPS (un frame cada 3 vueltas).
 +		// Se arrastra lo que sobró del frame anterior para que el promedio sea el pedido.
 +		static double flCarry;
@@ -434,13 +434,13 @@ index 42ae8050..7a7f13da 100644
  		COM_Frame( newtime - oldtime );
  		oldtime = newtime;
 +#if XASH_EMSCRIPTEN
-+		zplWebWaitFrame(); // ZPL Web: ceder hasta el próximo refresco
++		cszmWebWaitFrame(); // cszm-web: ceder hasta el próximo refresco
 +#endif
  	}
  
  	return 0;
 diff --git a/engine/common/net_ws.c b/engine/common/net_ws.c
-index 06fd730b..2059bf4d 100644
+index 06fd730b..ec719210 100644
 --- a/engine/common/net_ws.c
 +++ b/engine/common/net_ws.c
 @@ -20,6 +20,12 @@ GNU General Public License for more details.
@@ -448,10 +448,10 @@ index 06fd730b..2059bf4d 100644
  #include "net_ws_private.h"
  #include "server.h" // sv_cheats
 +#if XASH_EMSCRIPTEN
-+// ZPL Web: sockets UDP virtuales sobre WebRTC (ver platform/emscripten/zpl_web.c)
-+#include "platform/emscripten/zpl_web.h"
-+#define sendto   zplWebSendTo
-+#define recvfrom zplWebRecvFrom
++// cszm-web: sockets UDP virtuales sobre WebRTC (ver platform/emscripten/cszm_web.c)
++#include "platform/emscripten/cszm_web.h"
++#define sendto   cszmWebSendTo
++#define recvfrom cszmWebRecvFrom
 +#endif
  
  #if XASH_SDL == 2
@@ -461,20 +461,20 @@ index 06fd730b..2059bf4d 100644
  		pfamily = PF_INET6;
  
 +#if XASH_EMSCRIPTEN
-+	// ZPL Web: no hay sockets reales; bind/setsockopt no aplican
++	// cszm-web: no hay sockets reales; bind/setsockopt no aplican
 +	(void)addr; (void)optval; (void)_true; (void)net_iface; (void)port; (void)pfamily;
-+	net_socket = zplWebSocket( family );
++	net_socket = cszmWebSocket( family );
 +	return NET_IsSocketError( net_socket ) ? INVALID_SOCKET : net_socket;
 +#endif
 +
  	if( NET_IsSocketError(( net_socket = socket( pfamily, SOCK_DGRAM, IPPROTO_UDP ))))
  	{
  		int err = WSAGetLastError();
-diff --git a/engine/platform/emscripten/zpl_main_exports.txt b/engine/platform/emscripten/zpl_main_exports.txt
+diff --git a/engine/platform/emscripten/cszm_main_exports.txt b/engine/platform/emscripten/cszm_main_exports.txt
 new file mode 100644
-index 00000000..f2076a21
+index 00000000..b84a81fd
 --- /dev/null
-+++ b/engine/platform/emscripten/zpl_main_exports.txt
++++ b/engine/platform/emscripten/cszm_main_exports.txt
 @@ -0,0 +1,131 @@
 +__ZNSt11logic_errorC2EPKc
 +__ZNSt12length_errorD1Ev
@@ -603,24 +603,24 @@ index 00000000..f2076a21
 +_vsnprintf
 +_wmemchr
 +_write
-+_zplExecuteCommand
-+_zplVoiceGetStat
-+_zplVoiceSetMicAllowed
-+_zplWebIsInGame
-diff --git a/engine/platform/emscripten/zpl_web.c b/engine/platform/emscripten/zpl_web.c
++_cszmExecuteCommand
++_cszmVoiceGetStat
++_cszmVoiceSetMicAllowed
++_cszmWebIsInGame
+diff --git a/engine/platform/emscripten/cszm_web.c b/engine/platform/emscripten/cszm_web.c
 new file mode 100644
-index 00000000..f212a451
+index 00000000..915eda1e
 --- /dev/null
-+++ b/engine/platform/emscripten/zpl_web.c
++++ b/engine/platform/emscripten/cszm_web.c
 @@ -0,0 +1,262 @@
 +/*
-+zpl_web.c - ZPL Web: puente entre el motor y el shell JS (red y consola)
++cszm_web.c - cszm-web: puente entre el motor y el shell JS (red y consola)
 +
 +Red: el navegador no tiene UDP. El motor abre sockets "virtuales" y cada paquete
-+se entrega a Module.zplNet (definido por el shell), que lo envía por un
++se entrega a Module.cszmNet (definido por el shell), que lo envía por un
 +DataChannel WebRTC no confiable hacia el proxy, y este lo reenvía por UDP a xashds.
 +
-+Contrato con JS (Module.zplNet):
++Contrato con JS (Module.cszmNet):
 +  send( iSocket, bufData, iAddr, iPort ) -> cantidad enviada o -1
 +  recv( iSocket ) -> { data: Uint8Array, addr: number, port: number } | null
 +iAddr es sin_addr.s_addr tal cual (orden de red, opaco para JS); iPort en orden de host.
@@ -634,21 +634,21 @@ index 00000000..f212a451
 +#include <netinet/in.h>
 +#include <arpa/inet.h>
 +#include "common.h"
-+#include "client.h" // cls.state (zplWebOpenChat)
-+#include "zpl_web.h"
++#include "client.h" // cls.state (cszmWebOpenChat)
++#include "cszm_web.h"
 +
 +// Los fd virtuales empiezan lejos de los reales para no chocar con archivos abiertos
 +static int g_iNextSocket = 0x4000;
 +
-+EM_JS( int, zplJsSend, ( int iSocket, const void *pData, int iLength, unsigned int iAddr, int iPort ), {
-+	const net = Module.zplNet;
++EM_JS( int, cszmJsSend, ( int iSocket, const void *pData, int iLength, unsigned int iAddr, int iPort ), {
++	const net = Module.cszmNet;
 +	if( !net )
 +		return -1;
 +	return net.send( iSocket, HEAPU8.slice( pData, pData + iLength ), iAddr >>> 0, iPort );
 +});
 +
-+EM_JS( int, zplJsRecv, ( int iSocket, void *pBuffer, int iMaxLength, unsigned int *pAddr, int *pPort ), {
-+	const net = Module.zplNet;
++EM_JS( int, cszmJsRecv, ( int iSocket, void *pBuffer, int iMaxLength, unsigned int *pAddr, int *pPort ), {
++	const net = Module.cszmNet;
 +	if( !net )
 +		return -1;
 +	const packet = net.recv( iSocket );
@@ -662,7 +662,7 @@ index 00000000..f212a451
 +	return iCopy;
 +});
 +
-+int zplWebSocket( int iFamily )
++int cszmWebSocket( int iFamily )
 +{
 +	// Solo IPv4: el DataChannel lleva un único destino (el servidor del proxy)
 +	if( iFamily != AF_INET )
@@ -673,7 +673,7 @@ index 00000000..f212a451
 +	return g_iNextSocket++;
 +}
 +
-+int zplWebSendTo( int iSocket, const void *pData, size_t iLength, int iFlags, const struct sockaddr *pTo, socklen_t iToLength )
++int cszmWebSendTo( int iSocket, const void *pData, size_t iLength, int iFlags, const struct sockaddr *pTo, socklen_t iToLength )
 +{
 +	const struct sockaddr_in *pIn = (const struct sockaddr_in *)pTo;
 +	(void)iFlags;
@@ -684,7 +684,7 @@ index 00000000..f212a451
 +		return -1;
 +	}
 +
-+	if( zplJsSend( iSocket, pData, (int)iLength, pIn->sin_addr.s_addr, ntohs( pIn->sin_port )) < 0 )
++	if( cszmJsSend( iSocket, pData, (int)iLength, pIn->sin_addr.s_addr, ntohs( pIn->sin_port )) < 0 )
 +	{
 +		// Sin canal abierto: se descarta como haría UDP
 +		errno = EWOULDBLOCK;
@@ -693,7 +693,7 @@ index 00000000..f212a451
 +	return (int)iLength;
 +}
 +
-+int zplWebRecvFrom( int iSocket, void *pBuffer, size_t iMaxLength, int iFlags, struct sockaddr *pFrom, socklen_t *pFromLength )
++int cszmWebRecvFrom( int iSocket, void *pBuffer, size_t iMaxLength, int iFlags, struct sockaddr *pFrom, socklen_t *pFromLength )
 +{
 +	struct sockaddr_in *pIn = (struct sockaddr_in *)pFrom;
 +	unsigned int iAddr = 0;
@@ -701,7 +701,7 @@ index 00000000..f212a451
 +	int iReceived;
 +	(void)iFlags;
 +
-+	iReceived = zplJsRecv( iSocket, pBuffer, (int)iMaxLength, &iAddr, &iPort );
++	iReceived = cszmJsRecv( iSocket, pBuffer, (int)iMaxLength, &iAddr, &iPort );
 +	if( iReceived < 0 )
 +	{
 +		errno = EWOULDBLOCK;
@@ -719,9 +719,9 @@ index 00000000..f212a451
 +	return iReceived;
 +}
 +
-+// Comando de consola desde JS: Module.ccall( 'zplExecuteCommand', null, ['string'], ['connect ...'] )
++// Comando de consola desde JS: Module.ccall( 'cszmExecuteCommand', null, ['string'], ['connect ...'] )
 +// Se encola en el buffer de comandos para ejecutarse en el próximo frame, como si se escribiera en la consola.
-+EMSCRIPTEN_KEEPALIVE void zplExecuteCommand( const char *szCommand )
++EMSCRIPTEN_KEEPALIVE void cszmExecuteCommand( const char *szCommand )
 +{
 +	if( !szCommand || !szCommand[0] )
 +		return;
@@ -729,7 +729,7 @@ index 00000000..f212a451
 +	Cbuf_AddText( "\n" );
 +}
 +
-+// Eventos del motor para la página: Module.zplOnEvent( szName, szText )
++// Eventos del motor para la página: Module.cszmOnEvent( szName, szText )
 +//   "active"       -> entró a la partida
 +//   "disconnected" -> se desconectó (salió, lo echaron, se cayó el servidor)
 +//   "changelevel"  -> cambio de mapa: el motor se reconecta solo y vuelve a mandar "active"
@@ -737,28 +737,28 @@ index 00000000..f212a451
 +//   "menu"         -> el jugador pidió el menú (Escape) durante la partida
 +//   "keydest"      -> a dónde va el teclado: game, console, message (chat) o menu
 +//   "chat"         -> messagemode/messagemode2 con la UI web: la página abre su campo (texto = comando: say, say_team...)
-+EM_JS( void, zplJsEvent, ( const char *szName, const char *szText ), {
-+	const onEvent = Module.zplOnEvent;
++EM_JS( void, cszmJsEvent, ( const char *szName, const char *szText ), {
++	const onEvent = Module.cszmOnEvent;
 +	if( !onEvent )
 +		return;
 +	try {
 +		onEvent( UTF8ToString( szName ), szText ? UTF8ToString( szText ) : "" );
 +	} catch( error ) {
-+		err( "zplOnEvent: " + error );
++		err( "cszmOnEvent: " + error );
 +	}
 +});
 +
-+void zplWebEvent( const char *szName, const char *szText )
++void cszmWebEvent( const char *szName, const char *szText )
 +{
-+	zplJsEvent( szName, szText );
++	cszmJsEvent( szName, szText );
 +}
 +
-+// messagemode con la UI web (zpl_webui 1, la del cliente): la página escribe el mensaje y manda "<comando> \"texto\""
-+qboolean zplWebOpenChat( const char *szCommand )
++// messagemode con la UI web (cszm_webui 1, la del cliente): la página escribe el mensaje y manda "<comando> \"texto\""
++qboolean cszmWebOpenChat( const char *szCommand )
 +{
-+	if( !Cvar_VariableInteger( "zpl_webui" ) || cls.state != ca_active )
++	if( !Cvar_VariableInteger( "cszm_webui" ) || cls.state != ca_active )
 +		return false;
-+	zplJsEvent( "chat", szCommand );
++	cszmJsEvent( "chat", szCommand );
 +	return true;
 +}
 +
@@ -776,20 +776,20 @@ index 00000000..f212a451
 +  - si la página está oculta, o el último rAF no llegó en STALL_MS, cada vuelta espera un tic de
 +    un Worker (sus timers no se frenan igual), cada TICK_MS: la red y la partida siguen;
 +  - mientras tanto queda un rAF pedido: cuando vuelve a llegar, se vuelve al modo sincronizado.
-+Module.zplFrameStats junta tiempos para medir (zpl.frameStats() en el shell).
++Module.cszmFrameStats junta tiempos para medir (cszm.frameStats() en el shell).
 +*/
-+EM_ASYNC_JS( void, zplJsWaitFrame, ( void ), {
++EM_ASYNC_JS( void, cszmJsWaitFrame, ( void ), {
 +	const TICK_MS = 20;  // ~50 vueltas por segundo sin rAF
 +	const STALL_MS = 100; // un rAF que tarda más que esto = la página no se está dibujando
 +
 +	const flNow = performance.now();
-+	const stats = Module.zplFrameStats || ( Module.zplFrameStats = { listWork: [], iLoops: 0, flResume: flNow } );
++	const stats = Module.cszmFrameStats || ( Module.cszmFrameStats = { listWork: [], iLoops: 0, flResume: flNow } );
 +	stats.listWork.push( flNow - stats.flResume );
 +	if( stats.listWork.length > 4096 )
 +		stats.listWork.splice( 0, 2048 );
 +	stats.iLoops++;
 +
-+	if( !Module.zplTicker )
++	if( !Module.cszmTicker )
 +	{
 +		// Worker: {iInterval} arranca (o con 0 frena) los tics; {iOnce, iId} avisa una vez
 +		const szSource = 'let t = null; onmessage = (e) => { const m = e.data;'
@@ -812,11 +812,11 @@ index 00000000..f212a451
 +					onOnce();
 +			};
 +		} catch( error ) {
-+			err( 'zplJsWaitFrame: sin Worker, sin rAF se usa setTimeout: ' + error );
++			err( 'cszmJsWaitFrame: sin Worker, sin rAF se usa setTimeout: ' + error );
 +		}
-+		Module.zplTicker = ticker;
++		Module.cszmTicker = ticker;
 +	}
-+	const ticker = Module.zplTicker;
++	const ticker = Module.cszmTicker;
 +
 +	const setTicking = ( bTicking ) => {
 +		if( ticker.worker && ticker.bTicking !== bTicking )
@@ -871,41 +871,41 @@ index 00000000..f212a451
 +	stats.flResume = performance.now();
 +} );
 +
-+void zplWebWaitFrame( void )
++void cszmWebWaitFrame( void )
 +{
-+	zplJsWaitFrame();
++	cszmJsWaitFrame();
 +}
-diff --git a/engine/platform/emscripten/zpl_web.h b/engine/platform/emscripten/zpl_web.h
+diff --git a/engine/platform/emscripten/cszm_web.h b/engine/platform/emscripten/cszm_web.h
 new file mode 100644
-index 00000000..18d3ea6e
+index 00000000..540633c4
 --- /dev/null
-+++ b/engine/platform/emscripten/zpl_web.h
++++ b/engine/platform/emscripten/cszm_web.h
 @@ -0,0 +1,23 @@
 +/*
-+zpl_web.h - ZPL Web: puente entre el motor y el shell JS (red y consola)
++cszm_web.h - cszm-web: puente entre el motor y el shell JS (red y consola)
 +*/
-+#ifndef ZPL_WEB_H
-+#define ZPL_WEB_H
++#ifndef CSZM_WEB_H
++#define CSZM_WEB_H
 +
 +#include <stddef.h>
 +#include <sys/socket.h>
 +
 +// Sockets UDP virtuales: los paquetes viajan por un DataChannel WebRTC que maneja el shell JS
-+int zplWebSocket( int iFamily );
-+int zplWebSendTo( int iSocket, const void *pData, size_t iLength, int iFlags, const struct sockaddr *pTo, socklen_t iToLength );
-+int zplWebRecvFrom( int iSocket, void *pBuffer, size_t iMaxLength, int iFlags, struct sockaddr *pFrom, socklen_t *pFromLength );
++int cszmWebSocket( int iFamily );
++int cszmWebSendTo( int iSocket, const void *pData, size_t iLength, int iFlags, const struct sockaddr *pTo, socklen_t iToLength );
++int cszmWebRecvFrom( int iSocket, void *pBuffer, size_t iMaxLength, int iFlags, struct sockaddr *pFrom, socklen_t *pFromLength );
 +
 +// Cede el control al navegador hasta el próximo refresco de pantalla (ASYNCIFY). Una vez por vuelta del bucle principal.
-+void zplWebWaitFrame( void );
++void cszmWebWaitFrame( void );
 +
-+// Eventos para la página (Module.zplOnEvent). En partida, Escape abre el menú de la página (cl_gameui.c)
-+void zplWebEvent( const char *szName, const char *szText );
++// Eventos para la página (Module.cszmOnEvent). En partida, Escape abre el menú de la página (cl_gameui.c)
++void cszmWebEvent( const char *szName, const char *szText );
 +// messagemode: si la página escribe el chat, le avisa y devuelve 1 (el motor no abre su línea)
-+int zplWebOpenChat( const char *szCommand );
++int cszmWebOpenChat( const char *szCommand );
 +
-+#endif // ZPL_WEB_H
++#endif // CSZM_WEB_H
 diff --git a/engine/platform/posix/lib_posix.c b/engine/platform/posix/lib_posix.c
-index 3698d2e4..e2e7526f 100644
+index 3698d2e4..eee75dbd 100644
 --- a/engine/platform/posix/lib_posix.c
 +++ b/engine/platform/posix/lib_posix.c
 @@ -28,6 +28,31 @@ GNU General Public License for more details.
@@ -915,7 +915,7 @@ index 3698d2e4..e2e7526f 100644
 +#if XASH_EMSCRIPTEN
 +#include <unistd.h>
 +
-+// ZPL Web: el dlopen de Emscripten descarga por red lo que no está en el FS virtual.
++// cszm-web: el dlopen de Emscripten descarga por red lo que no está en el FS virtual.
 +// Solo se cargan bibliotecas presentes en el FS (ruta tal cual o dentro de LD_LIBRARY_PATH).
 +static qboolean emscriptenLibraryExists( const char *szName )
 +{
@@ -963,14 +963,14 @@ index 3698d2e4..e2e7526f 100644
  	}
  
 diff --git a/engine/server/sv_client.c b/engine/server/sv_client.c
-index 3bf32ac9..a6ae4fb5 100644
+index 3bf32ac9..c3f0e138 100644
 --- a/engine/server/sv_client.c
 +++ b/engine/server/sv_client.c
 @@ -17,6 +17,7 @@ GNU General Public License for more details.
  #include "common.h"
  #include "const.h"
  #include "server.h"
-+#include "sv_zplweb.h" // ZPL Web
++#include "sv_cszmweb.h" // cszm-web
  #include "net_encode.h"
  
  // challenges are valid for two consecutive windows of this size (max lifetime ~10s).
@@ -979,8 +979,8 @@ index 3bf32ac9..a6ae4fb5 100644
  			continue;
  
 -		if( NET_CompareBaseAdr( from, cl->netchan.remote_address ))
-+		// ZPL Web: con el proxy, todos comparten IP; se cuenta por IP real
-+		if( NET_CompareBaseAdr( zplWebGetEffectiveAdr( from ), zplWebGetEffectiveAdr( cl->netchan.remote_address )))
++		// cszm-web: con el proxy, todos comparten IP; se cuenta por IP real
++		if( NET_CompareBaseAdr( cszmWebGetEffectiveAdr( from ), cszmWebGetEffectiveAdr( cl->netchan.remote_address )))
  			count++;
  	}
  
@@ -988,9 +988,9 @@ index 3bf32ac9..a6ae4fb5 100644
  	if( !SV_ProcessUserAgent( from, protinfo ))
  		return;
  
-+	// ZPL Web: la cuenta verificada por el proxy es el id para banid
++	// cszm-web: la cuenta verificada por el proxy es el id para banid
 +	{
-+		const char *szAccount = zplWebGetPendingAccount( from );
++		const char *szAccount = cszmWebGetPendingAccount( from );
 +		if( szAccount && SV_CheckID( szAccount ))
 +		{
 +			SV_RejectConnection( from, "You are banned!\n" );
@@ -1006,8 +1006,8 @@ index 3bf32ac9..a6ae4fb5 100644
  			continue;
  
 -		if( NET_CompareBaseAdr( from, cl->netchan.remote_address ) && ( cl->netchan.qport == qport || from.port == cl->netchan.remote_address.port ))
-+		// ZPL Web: detrás del proxy la IP es compartida; solo IP:puerto identifica al jugador
-+		if( zplWebIsProxied( from ) ? NET_CompareAdr( from, cl->netchan.remote_address ) :
++		// cszm-web: detrás del proxy la IP es compartida; solo IP:puerto identifica al jugador
++		if( cszmWebIsProxied( from ) ? NET_CompareAdr( from, cl->netchan.remote_address ) :
 +			( NET_CompareBaseAdr( from, cl->netchan.remote_address ) && ( cl->netchan.qport == qport || from.port == cl->netchan.remote_address.port )))
  		{
  			newcl = cl;
@@ -1016,7 +1016,7 @@ index 3bf32ac9..a6ae4fb5 100644
  
  	Q_strncpy( newcl->hashedcdkey, Info_ValueForKey( protinfo, "uuid" ), 32 );
  	newcl->hashedcdkey[32] = '\0';
-+	zplWebOnClientConnect( newcl, from ); // ZPL Web: authid de la cuenta
++	cszmWebOnClientConnect( newcl, from ); // cszm-web: authid de la cuenta
  
  	// build protinfo answer
  	protinfo[0] = '\0';
@@ -1025,7 +1025,7 @@ index 3bf32ac9..a6ae4fb5 100644
  	newcl->next_checkpingtime = -1.0;
  
 -	SV_MaybeNotifyPlayerCountChange( newcl, NET_AdrToString( newcl->netchan.remote_address ));
-+	SV_MaybeNotifyPlayerCountChange( newcl, zplWebGetClientAddress( newcl->netchan.remote_address )); // ZPL Web: IP real
++	SV_MaybeNotifyPlayerCountChange( newcl, cszmWebGetClientAddress( newcl->netchan.remote_address )); // cszm-web: IP real
  }
  
  /*
@@ -1034,7 +1034,7 @@ index 3bf32ac9..a6ae4fb5 100644
  		{
  			Netchan_TransmitBits( &cl->netchan, 0, NULL );
 +
-+			// ZPL Web: si había un mensaje confiable sin confirmar, el svc_disconnect de arriba no sale
++			// cszm-web: si había un mensaje confiable sin confirmar, el svc_disconnect de arriba no sale
 +			// y el netchan se limpia enseguida: el cliente se enteraba recién por timeout (~60 s).
 +			// Se repite fuera del canal confiable, dos veces, como SV_FinalMessage.
 +			{
@@ -1053,9 +1053,9 @@ index 3bf32ac9..a6ae4fb5 100644
  	if( FBitSet( cl->flags, FCL_FAKECLIENT ))
  		return "ID_BOT";
  
-+	// ZPL Web: jugadores del proxy: cuenta (DISCORD_<id>) o invitado (GUEST_<n>)
++	// cszm-web: jugadores del proxy: cuenta (DISCORD_<id>) o invitado (GUEST_<n>)
 +	{
-+		const char *szAccount = zplWebGetClientAccount( cl );
++		const char *szAccount = cszmWebGetClientAccount( cl );
 +		if( szAccount )
 +			return szAccount;
 +	}
@@ -1067,7 +1067,7 @@ index 3bf32ac9..a6ae4fb5 100644
  static qboolean SV_CheckRateLimit( netadr_t from MAYBE_UNUSED, sv_ratelimit_t kind MAYBE_UNUSED, qboolean take MAYBE_UNUSED )
  {
  #if !XASH_LOW_MEMORY // these targets don't host public servers, always allow
-+	from = zplWebGetEffectiveAdr( from ); // ZPL Web: límite por IP real, no por la del proxy
++	from = cszmWebGetEffectiveAdr( from ); // cszm-web: límite por IP real, no por la del proxy
  	enum { CACHE_SIZE = 8192 };
  	// a table per kind, so flooding with one kind of request can't deplete the others
  	static struct { uint32_t last; float tokens; } cache[SV_RATELIMIT_COUNT][CACHE_SIZE];
@@ -1076,8 +1076,8 @@ index 3bf32ac9..a6ae4fb5 100644
  
  	Q_strncpy( szName, cl->name, sizeof( szName ) );
 -	Q_strncpy( szAddress, NET_AdrToString( cl->netchan.remote_address ), sizeof( szAddress ) );
-+	// ZPL Web: IP real si el jugador llega por zpl-proxy
-+	Q_strncpy( szAddress, zplWebGetClientAddress( cl->netchan.remote_address ), sizeof( szAddress ) );
++	// cszm-web: IP real si el jugador llega por cszm-proxy
++	Q_strncpy( szAddress, cszmWebGetClientAddress( cl->netchan.remote_address ), sizeof( szAddress ) );
  	Q_strncpy( szRejectReason, "Connection rejected by game\n", sizeof( szRejectReason ) );
  
  	// Allow the game dll to reject this client.
@@ -1085,15 +1085,15 @@ index 3bf32ac9..a6ae4fb5 100644
  	args = MSG_ReadStringLine( msg );
  	Cmd_TokenizeString( args );
  
-+	// ZPL Web: addip con la IP real (los comandos del proxy pasan: renuevan o limpian esa IP)
-+	if( Q_strcmp( Cmd_Argv( 0 ), ZPL_REALIP_COMMAND ) && Q_strcmp( Cmd_Argv( 0 ), ZPL_DROP_COMMAND ))
++	// cszm-web: addip con la IP real (los comandos del proxy pasan: renuevan o limpian esa IP)
++	if( Q_strcmp( Cmd_Argv( 0 ), CSZM_REALIP_COMMAND ) && Q_strcmp( Cmd_Argv( 0 ), CSZM_DROP_COMMAND ))
 +	{
-+		netadr_t effectiveAdr = zplWebGetEffectiveAdr( from );
++		netadr_t effectiveAdr = cszmWebGetEffectiveAdr( from );
 +		if( SV_CheckIP( &effectiveAdr ))
 +		{
 +			// Por el proxy se avisa el motivo (la página lo muestra). Sin riesgo de reflejo:
 +			// esa dirección es un canal WebRTC del propio proxy, no una IP que se pueda falsificar.
-+			if( zplWebIsProxied( from ) && ( !Q_strcmp( Cmd_Argv( 0 ), C2S_GETCHALLENGE ) || !Q_strcmp( Cmd_Argv( 0 ), C2S_CONNECT )))
++			if( cszmWebIsProxied( from ) && ( !Q_strcmp( Cmd_Argv( 0 ), C2S_GETCHALLENGE ) || !Q_strcmp( Cmd_Argv( 0 ), C2S_CONNECT )))
 +				SV_RejectConnection( from, "You are banned!\n" );
 +			return;
 +		}
@@ -1106,26 +1106,403 @@ index 3bf32ac9..a6ae4fb5 100644
  	{
  		SV_ConnectClient( from );
  	}
-+	else if( !Q_strcmp( pcmd, ZPL_REALIP_COMMAND )) // ZPL Web
++	else if( !Q_strcmp( pcmd, CSZM_REALIP_COMMAND )) // cszm-web
 +	{
-+		zplWebHandleRealIpPacket( from );
++		cszmWebHandleRealIpPacket( from );
 +	}
-+	else if( !Q_strcmp( pcmd, ZPL_DROP_COMMAND )) // ZPL Web
++	else if( !Q_strcmp( pcmd, CSZM_DROP_COMMAND )) // cszm-web
 +	{
-+		zplWebHandleDropPacket( from );
++		cszmWebHandleDropPacket( from );
 +	}
  	else if( !Q_strcmp( pcmd, A2A_PING ))
  	{
  		if( !SV_RateLimited( from, SV_RATELIMIT_QUERY ))
+diff --git a/engine/server/sv_cszmweb.c b/engine/server/sv_cszmweb.c
+new file mode 100644
+index 00000000..0f92864b
+--- /dev/null
++++ b/engine/server/sv_cszmweb.c
+@@ -0,0 +1,339 @@
++/*
++sv_cszmweb.c - cszm-web: IP real de los jugadores que llegan por cszm-proxy (WebRTC)
++
++Los jugadores web no hablan UDP con el servidor: cszm-proxy abre un socket UDP por jugador,
++así que el servidor ve la IP del proxy. Antes de reenviar, el proxy manda desde ese mismo
++socket un paquete fuera de banda:
++
++	\xff\xff\xff\xff cszmrealip <secreto> <ip>
++
++Si <secreto> coincide con el cvar sv_cszm_proxy_secret, se recuerda "dirección del proxy -> IP real"
++y esa IP es la que recibe el gamedll en ClientConnect (de ahí la toman ReGameDLL, AMXX, geoip...).
++La red y los baneos del motor siguen usando la dirección real del socket (la del proxy), pero:
++- un jugador del proxy se identifica por IP:puerto (todos comparten la IP del proxy);
++- los límites por IP (rate limit, conexiones simultáneas) usan la IP real.
++
++Cuando el canal WebRTC se cierra (pestaña cerrada, red caída) el proxy manda, desde el mismo socket,
++	\xff\xff\xff\xff cszmdrop <secreto>
++y el jugador se desconecta en el acto, en lugar de ocupar el slot hasta sv_timeout.
++*/
++#include "common.h"
++#include "server.h"
++#include "sv_cszmweb.h"
++
++#define CSZM_REALIP_SLOTS 256
++#define CSZM_REALIP_MAXLEN 46 // INET6_ADDRSTRLEN
++#define CSZM_ACCOUNT_MAXLEN 64
++
++typedef struct
++{
++	netadr_t adr;     // socket del proxy para este jugador
++	netadr_t realAdr; // IP real (puerto = el del proxy)
++	char szIp[CSZM_REALIP_MAXLEN];
++	char szAccount[CSZM_ACCOUNT_MAXLEN]; // cuenta verificada por el proxy ("DISCORD_<id>"), vacía si no hay
++	double flTime;
++} cszmRealIp_t;
++
++static CVAR_DEFINE( g_cvCszmProxySecret, "sv_cszm_proxy_secret", "", FCVAR_PROTECTED | FCVAR_PRIVILEGED, "cszm-web: secreto compartido con cszm-proxy (vacío = IP real desactivada)" );
++
++static cszmRealIp_t g_cszmRealIps[CSZM_REALIP_SLOTS];
++
++// authid de cada slot de jugador, fijado al conectar (la tabla de arriba puede rotar):
++// la cuenta (DISCORD_<id>) o, para invitados del proxy, GUEST_<n> (único por conexión)
++static char g_szClientAccounts[MAX_CLIENTS][CSZM_ACCOUNT_MAXLEN];
++static unsigned int g_iNextGuestId = 1;
++
++// Últimos authid con su IP real: amx_ban echa al jugador ANTES de hacer banid, así que al banear
++// ya no está conectado y la IP sale de acá
++#define CSZM_RECENT_IDS 128
++typedef struct
++{
++	char szId[CSZM_ACCOUNT_MAXLEN];
++	netadr_t adr;
++} cszmRecentId_t;
++static cszmRecentId_t g_cszmRecentIds[CSZM_RECENT_IDS];
++static int g_iRecentNext = 0;
++
++void cszmWebServerInit( void )
++{
++	Cvar_RegisterVariable( &g_cvCszmProxySecret );
++	memset( g_cszmRealIps, 0, sizeof( g_cszmRealIps ));
++	memset( g_szClientAccounts, 0, sizeof( g_szClientAccounts ));
++	memset( g_cszmRecentIds, 0, sizeof( g_cszmRecentIds ));
++}
++
++// Invitado del proxy: GUEST_<dígitos>
++qboolean cszmWebIsGuestId( const char *szId )
++{
++	const char *szRest;
++
++	if( Q_strncmp( szId, "GUEST_", 6 ))
++		return false;
++	szRest = szId + 6;
++	if( !szRest[0] || Q_strlen( szId ) >= CSZM_ACCOUNT_MAXLEN )
++		return false;
++	for( ; *szRest; szRest++ )
++	{
++		if( *szRest < '0' || *szRest > '9' )
++			return false;
++	}
++	return true;
++}
++
++static void cszmWebRememberId( const char *szId, netadr_t adr )
++{
++	cszmRecentId_t *pEntry = &g_cszmRecentIds[g_iRecentNext];
++
++	Q_strncpy( pEntry->szId, szId, sizeof( pEntry->szId ));
++	pEntry->adr = adr;
++	g_iRecentNext = ( g_iRecentNext + 1 ) % CSZM_RECENT_IDS;
++}
++
++// IP real de un authid: primero entre los conectados, si no entre los recientes (el más nuevo gana)
++qboolean cszmWebFindIdAdr( const char *szId, netadr_t *pAdr )
++{
++	sv_client_t *cl = svs.clients ? cszmWebFindClientByAccount( szId ) : NULL;
++
++	if( cl )
++	{
++		*pAdr = cszmWebGetEffectiveAdr( cl->netchan.remote_address );
++		return true;
++	}
++	for( int i = 1; i <= CSZM_RECENT_IDS; i++ )
++	{
++		const cszmRecentId_t *pEntry = &g_cszmRecentIds[( g_iRecentNext - i + CSZM_RECENT_IDS ) % CSZM_RECENT_IDS];
++
++		if( pEntry->szId[0] && !Q_strcmp( pEntry->szId, szId ))
++		{
++			*pAdr = pEntry->adr;
++			return true;
++		}
++	}
++	return false;
++}
++
++/*
++Ids de cuenta que el proxy puede asignar como authid:
++	DISCORD_<snowflake>   login con Discord (solo dígitos)
++	DEV_<nombre>          login de desarrollo (CSZM_AUTH_DEV=1 en el proxy; [a-z0-9_])
++*/
++qboolean cszmWebIsAccountId( const char *szId )
++{
++	const char *szRest;
++	qboolean bDigitsOnly;
++
++	if( !Q_strncmp( szId, "DISCORD_", 8 ))
++	{
++		szRest = szId + 8;
++		bDigitsOnly = true;
++	}
++	else if( !Q_strncmp( szId, "DEV_", 4 ))
++	{
++		szRest = szId + 4;
++		bDigitsOnly = false;
++	}
++	else return false;
++
++	size_t iLength = Q_strlen( szRest );
++	if( iLength == 0 || iLength + ( szRest - szId ) >= CSZM_ACCOUNT_MAXLEN )
++		return false;
++
++	for( size_t i = 0; i < iLength; i++ )
++	{
++		char c = szRest[i];
++		qboolean bDigit = c >= '0' && c <= '9';
++
++		if( !bDigit && ( bDigitsOnly || !(( c >= 'a' && c <= 'z' ) || c == '_' )))
++			return false;
++	}
++	return true;
++}
++
++static qboolean cszmWebIsValidIp( const char *szIp )
++{
++	size_t iLength = Q_strlen( szIp );
++
++	if( iLength == 0 || iLength >= CSZM_REALIP_MAXLEN )
++		return false;
++
++	// Solo literales: IPv4 (dígitos y puntos) o IPv6 (hex, ':' y '.'), así NET_StringToAdr nunca resuelve DNS
++	qboolean bIpv6 = Q_strchr( szIp, ':' ) != NULL;
++
++	for( size_t i = 0; i < iLength; i++ )
++	{
++		char c = szIp[i];
++		qboolean bDigit = c >= '0' && c <= '9';
++		qboolean bHex = ( c >= 'a' && c <= 'f' ) || ( c >= 'A' && c <= 'F' );
++
++		if( !( bDigit || c == '.' || ( bIpv6 && ( bHex || c == ':' ))))
++			return false;
++	}
++	return true;
++}
++
++static qboolean cszmWebCheckSecret( const char *szGiven )
++{
++	const char *szSecret = g_cvCszmProxySecret.string;
++	return !COM_StringEmptyOrNULL( szSecret ) && !Q_strcmp( szGiven, szSecret );
++}
++
++qboolean cszmWebHandleRealIpPacket( netadr_t from )
++{
++	const char *szIp = Cmd_Argv( 2 );
++	cszmRealIp_t *pSlot = NULL;
++	int i;
++
++	const char *szAccount = Cmd_Argc() == 4 ? Cmd_Argv( 3 ) : "";
++
++	// Sin secreto configurado la función está apagada; secreto incorrecto, IP o cuenta inválidas: se ignora en silencio
++	if(( Cmd_Argc() != 3 && Cmd_Argc() != 4 ) || !cszmWebCheckSecret( Cmd_Argv( 1 )))
++		return false;
++
++	if( !cszmWebIsValidIp( szIp ) || ( szAccount[0] && !cszmWebIsAccountId( szAccount )))
++		return false;
++
++	netadr_t realAdr;
++	if( !NET_StringToAdr( szIp, &realAdr ))
++		return false;
++	realAdr.port = from.port;
++
++	// Reusar la entrada de esta dirección o pisar la más vieja
++	for( i = 0; i < CSZM_REALIP_SLOTS; i++ )
++	{
++		if( g_cszmRealIps[i].flTime > 0.0 && NET_CompareAdr( g_cszmRealIps[i].adr, from ))
++		{
++			pSlot = &g_cszmRealIps[i];
++			break;
++		}
++		if( !pSlot || g_cszmRealIps[i].flTime < pSlot->flTime )
++			pSlot = &g_cszmRealIps[i];
++	}
++
++	pSlot->adr = from;
++	pSlot->realAdr = realAdr;
++	Q_strncpy( pSlot->szIp, szIp, sizeof( pSlot->szIp ));
++	Q_strncpy( pSlot->szAccount, szAccount, sizeof( pSlot->szAccount ));
++	pSlot->flTime = host.realtime > 0.0 ? host.realtime : 0.001;
++	return true;
++}
++
++static cszmRealIp_t *cszmWebFindSlot( netadr_t adr )
++{
++	if( COM_StringEmptyOrNULL( g_cvCszmProxySecret.string ))
++		return NULL;
++
++	for( int i = 0; i < CSZM_REALIP_SLOTS; i++ )
++	{
++		if( g_cszmRealIps[i].flTime > 0.0 && NET_CompareAdr( g_cszmRealIps[i].adr, adr ))
++			return &g_cszmRealIps[i];
++	}
++	return NULL;
++}
++
++qboolean cszmWebIsProxied( netadr_t adr )
++{
++	return cszmWebFindSlot( adr ) != NULL;
++}
++
++netadr_t cszmWebGetEffectiveAdr( netadr_t adr )
++{
++	const cszmRealIp_t *pSlot = cszmWebFindSlot( adr );
++	return pSlot ? pSlot->realAdr : adr;
++}
++
++const char *cszmWebGetClientAddress( netadr_t adr )
++{
++	static char szAddress[128];
++	const char *szProxyAddress = NET_AdrToString( adr );
++	const char *szPort = Q_strrchr( szProxyAddress, ':' );
++	int i;
++
++	for( i = 0; i < CSZM_REALIP_SLOTS; i++ )
++	{
++		if( g_cszmRealIps[i].flTime <= 0.0 || !NET_CompareAdr( g_cszmRealIps[i].adr, adr ))
++			continue;
++
++		// "ip:puerto" como espera el gamedll; el puerto es el del socket del proxy (el del navegador no existe)
++		if( Q_strchr( g_cszmRealIps[i].szIp, ':' ))
++			Q_snprintf( szAddress, sizeof( szAddress ), "[%s]%s", g_cszmRealIps[i].szIp, szPort ? szPort : "" );
++		else
++			Q_snprintf( szAddress, sizeof( szAddress ), "%s%s", g_cszmRealIps[i].szIp, szPort ? szPort : "" );
++		return szAddress;
++	}
++
++	return szProxyAddress;
++}
++
++qboolean cszmWebHandleDropPacket( netadr_t from )
++{
++	cszmRealIp_t *pSlot;
++
++	if( Cmd_Argc() != 2 || !cszmWebCheckSecret( Cmd_Argv( 1 )))
++		return false;
++
++	for( int i = 0; i < svs.maxclients; i++ )
++	{
++		sv_client_t *cl = &svs.clients[i];
++
++		if( cl->state < cs_connected || FBitSet( cl->flags, FCL_FAKECLIENT ))
++			continue;
++
++		if( NET_CompareAdr( cl->netchan.remote_address, from ))
++		{
++			Con_Printf( "cszm-web: %s cerró el canal, se libera el slot\n", cl->name );
++			// false: así el gamedll recibe ClientDisconnect (AMXX client_disconnected); el aviso al cliente se pierde sin daño
++			SV_DropClient( cl, false );
++			break;
++		}
++	}
++
++	// La dirección del proxy puede reutilizarse para otro jugador: olvidar su IP real
++	pSlot = cszmWebFindSlot( from );
++	if( pSlot )
++		memset( pSlot, 0, sizeof( *pSlot ));
++	return true;
++}
++
++const char *cszmWebGetPendingAccount( netadr_t from )
++{
++	const cszmRealIp_t *pSlot = cszmWebFindSlot( from );
++	return ( pSlot && pSlot->szAccount[0] ) ? pSlot->szAccount : NULL;
++}
++
++void cszmWebOnClientConnect( const sv_client_t *cl, netadr_t from )
++{
++	const char *szAccount = cszmWebGetPendingAccount( from );
++	int iIndex = cl - svs.clients;
++
++	if( iIndex < 0 || iIndex >= MAX_CLIENTS )
++		return;
++
++	if( szAccount )
++		Q_strncpy( g_szClientAccounts[iIndex], szAccount, sizeof( g_szClientAccounts[iIndex] ));
++	else if( cszmWebIsProxied( from ))
++		Q_snprintf( g_szClientAccounts[iIndex], sizeof( g_szClientAccounts[iIndex] ), "GUEST_%u", g_iNextGuestId++ );
++	else
++		g_szClientAccounts[iIndex][0] = 0;
++
++	if( g_szClientAccounts[iIndex][0] )
++		cszmWebRememberId( g_szClientAccounts[iIndex], cszmWebGetEffectiveAdr( from ));
++}
++
++const char *cszmWebGetClientAccount( const sv_client_t *cl )
++{
++	int iIndex = cl - svs.clients;
++
++	if( iIndex < 0 || iIndex >= MAX_CLIENTS || !g_szClientAccounts[iIndex][0] )
++		return NULL;
++	return g_szClientAccounts[iIndex];
++}
++
++sv_client_t *cszmWebFindClientByAccount( const char *szAccount )
++{
++	for( int i = 0; i < svs.maxclients && i < MAX_CLIENTS; i++ )
++	{
++		if( svs.clients[i].state >= cs_connected && !FBitSet( svs.clients[i].flags, FCL_FAKECLIENT ) && !Q_strcmp( g_szClientAccounts[i], szAccount ))
++			return &svs.clients[i];
++	}
++	return NULL;
++}
+diff --git a/engine/server/sv_cszmweb.h b/engine/server/sv_cszmweb.h
+new file mode 100644
+index 00000000..8e392df6
+--- /dev/null
++++ b/engine/server/sv_cszmweb.h
+@@ -0,0 +1,26 @@
++/*
++sv_cszmweb.h - cszm-web: IP real y cuenta de los jugadores que llegan por cszm-proxy
++*/
++#ifndef SV_CSZMWEB_H
++#define SV_CSZMWEB_H
++
++#define CSZM_REALIP_COMMAND "cszmrealip"
++#define CSZM_DROP_COMMAND   "cszmdrop"
++
++void cszmWebServerInit( void );
++qboolean cszmWebHandleRealIpPacket( netadr_t from );
++qboolean cszmWebHandleDropPacket( netadr_t from );
++const char *cszmWebGetClientAddress( netadr_t adr );
++qboolean cszmWebIsProxied( netadr_t adr );
++netadr_t cszmWebGetEffectiveAdr( netadr_t adr ); // IP real si llega por el proxy; si no, adr
++
++// Cuentas (authid "DISCORD_<id>") verificadas por el proxy
++qboolean cszmWebIsAccountId( const char *szId );
++const char *cszmWebGetPendingAccount( netadr_t from ); // antes de tener slot (para rechazar baneados)
++void cszmWebOnClientConnect( const sv_client_t *cl, netadr_t from );
++const char *cszmWebGetClientAccount( const sv_client_t *cl ); // NULL si no tiene
++sv_client_t *cszmWebFindClientByAccount( const char *szAccount ); // también GUEST_<n>
++qboolean cszmWebIsGuestId( const char *szId ); // invitado del proxy: se banea solo por IP
++qboolean cszmWebFindIdAdr( const char *szId, netadr_t *pAdr ); // IP real de un authid conectado o reciente
++
++#endif // SV_CSZMWEB_H
 diff --git a/engine/server/sv_filter.c b/engine/server/sv_filter.c
-index 730237de..f67067ab 100644
+index 730237de..cd561558 100644
 --- a/engine/server/sv_filter.c
 +++ b/engine/server/sv_filter.c
 @@ -15,6 +15,7 @@ GNU General Public License for more details.
  
  #include "common.h"
  #include "server.h"
-+#include "sv_zplweb.h"
++#include "sv_cszmweb.h"
  
  
  /*
@@ -1133,8 +1510,8 @@ index 730237de..f67067ab 100644
  		int len1 = Q_strlen( id ), len2 = Q_strlen( filter->id );
  		int len = Q_min( len1, len2 );
  
-+		// ZPL Web: las cuentas se comparan exactas (DISCORD_12 no debe banear a DISCORD_123)
-+		if( zplWebIsAccountId( id ) || zplWebIsAccountId( filter->id ))
++		// cszm-web: las cuentas se comparan exactas (DISCORD_12 no debe banear a DISCORD_123)
++		if( cszmWebIsAccountId( id ) || cszmWebIsAccountId( filter->id ))
 +			len = Q_max( len1, len2 );
 +
  		while( filter->endTime && host.realtime > filter->endTime )
@@ -1144,12 +1521,12 @@ index 730237de..f67067ab 100644
  	return ret;
  }
  
-+// ZPL Web: addip con la IP real del authid (si se conoce). addip también echa a quien la use.
-+static qboolean zplWebBanIdAdr( const char *szId, const char *szMinutes )
++// cszm-web: addip con la IP real del authid (si se conoce). addip también echa a quien la use.
++static qboolean cszmWebBanIdAdr( const char *szId, const char *szMinutes )
 +{
 +	netadr_t adr;
 +
-+	if( !zplWebFindIdAdr( szId, &adr ))
++	if( !cszmWebFindIdAdr( szId, &adr ))
 +		return false;
 +	Cbuf_AddTextf( "addip %s %s\n", szMinutes, NET_BaseAdrToString( adr ));
 +	return true;
@@ -1162,8 +1539,8 @@ index 730237de..f67067ab 100644
  		return;
  	}
  
-+	// ZPL Web: ban por cuenta (authid DISCORD_<id>), con o sin el jugador conectado
-+	if( zplWebIsAccountId( id ))
++	// cszm-web: ban por cuenta (authid DISCORD_<id>), con o sin el jugador conectado
++	if( cszmWebIsAccountId( id ))
 +	{
 +		SV_RemoveID( id );
 +
@@ -1173,21 +1550,21 @@ index 730237de..f67067ab 100644
 +		Q_strncpy( filter->id, id, sizeof( filter->id ));
 +		cidfilter = filter;
 +
-+		cl = svs.clients ? zplWebFindClientByAccount( id ) : NULL;
++		cl = svs.clients ? cszmWebFindClientByAccount( id ) : NULL;
 +		if( cl && !Q_stricmp( Cmd_Argv( Cmd_Argc() - 1 ), "kick" ))
 +			Cbuf_AddTextf( "kick #%d \"Kicked and banned\"\n", cl->userid );
 +		// También su IP real (conectado o recién echado: amx_ban echa antes de banear)
-+		zplWebBanIdAdr( id, Cmd_Argv( 1 ));
++		cszmWebBanIdAdr( id, Cmd_Argv( 1 ));
 +		return;
 +	}
 +
-+	// ZPL Web: invitado (GUEST_<n>): no tiene id duradero, se banea solo su IP real
-+	if( zplWebIsGuestId( id ))
++	// cszm-web: invitado (GUEST_<n>): no tiene id duradero, se banea solo su IP real
++	if( cszmWebIsGuestId( id ))
 +	{
-+		cl = svs.clients ? zplWebFindClientByAccount( id ) : NULL;
++		cl = svs.clients ? cszmWebFindClientByAccount( id ) : NULL;
 +		if( cl && !Q_stricmp( Cmd_Argv( Cmd_Argc() - 1 ), "kick" ))
 +			Cbuf_AddTextf( "kick #%d \"Kicked and banned\"\n", cl->userid );
-+		if( !zplWebBanIdAdr( id, Cmd_Argv( 1 )))
++		if( !cszmWebBanIdAdr( id, Cmd_Argv( 1 )))
 +			Con_Printf( S_ERROR "banid: no se conoce la IP de %s (usar addip <minutos> <ip>)\n", id );
 +		return;
 +	}
@@ -1201,7 +1578,7 @@ index 730237de..f67067ab 100644
  {
 -	Con_Reportf( "id ban list\n" );
 -	Con_Reportf( "-----------\n" );
-+	// ZPL Web: Con_Printf (con Con_Reportf no se veía por rcon sin developer)
++	// cszm-web: Con_Printf (con Con_Reportf no se veía por rcon sin developer)
 +	Con_Printf( "id ban list\n" );
 +	Con_Printf( "-----------\n" );
  
@@ -1224,7 +1601,7 @@ index 730237de..f67067ab 100644
  	else if( f->endTime )
  	{
 -		return Q_snprintf( dest, size, "%s/%d (%f minutes)", NET_BaseAdrToString( f->adr ), f->prefixlen, f->endTime );
-+		// ZPL Web: minutos que faltan (upstream mostraba endTime, que es un tiempo absoluto en segundos)
++		// cszm-web: minutos que faltan (upstream mostraba endTime, que es un tiempo absoluto en segundos)
 +		return Q_snprintf( dest, size, "%s/%d (%.1f minutes)", NET_BaseAdrToString( f->adr ), f->prefixlen, ( f->endTime - host.realtime ) / 60.0 );
  	}
  
@@ -1234,19 +1611,19 @@ index 730237de..f67067ab 100644
  	for( int i = 0; i < svs.maxclients; i++ )
  	{
 -		netadr_t clientadr = svs.clients[i].netchan.remote_address;
-+		netadr_t clientadr = zplWebGetEffectiveAdr( svs.clients[i].netchan.remote_address ); // ZPL Web: IP real
++		netadr_t clientadr = cszmWebGetEffectiveAdr( svs.clients[i].netchan.remote_address ); // cszm-web: IP real
  
  		if( !NET_CompareAdrByMask( clientadr, filter.adr, filter.prefixlen ))
  			continue;
 diff --git a/engine/server/sv_main.c b/engine/server/sv_main.c
-index 985e4388..6eda862b 100644
+index 985e4388..4b6ed456 100644
 --- a/engine/server/sv_main.c
 +++ b/engine/server/sv_main.c
 @@ -15,6 +15,7 @@ GNU General Public License for more details.
  
  #include "common.h"
  #include "server.h"
-+#include "sv_zplweb.h" // ZPL Web
++#include "sv_cszmweb.h" // cszm-web
  #include "net_encode.h"
  #include "platform/platform.h"
  
@@ -1254,389 +1631,12 @@ index 985e4388..6eda862b 100644
  	string	versionString;
  
  	SV_InitHostCommands();
-+	zplWebServerInit(); // ZPL Web
++	cszmWebServerInit(); // cszm-web
  
  	Cvar_Getf( "protocol", FCVAR_READ_ONLY, "displays server protocol version", "%i", PROTOCOL_VERSION );
  	Cvar_Get( "suitvolume", "0.25", FCVAR_ARCHIVE, "HEV suit volume" );
-diff --git a/engine/server/sv_zplweb.c b/engine/server/sv_zplweb.c
-new file mode 100644
-index 00000000..30262edf
---- /dev/null
-+++ b/engine/server/sv_zplweb.c
-@@ -0,0 +1,339 @@
-+/*
-+sv_zplweb.c - ZPL Web: IP real de los jugadores que llegan por zpl-proxy (WebRTC)
-+
-+Los jugadores web no hablan UDP con el servidor: zpl-proxy abre un socket UDP por jugador,
-+así que el servidor ve la IP del proxy. Antes de reenviar, el proxy manda desde ese mismo
-+socket un paquete fuera de banda:
-+
-+	\xff\xff\xff\xff zplrealip <secreto> <ip>
-+
-+Si <secreto> coincide con el cvar sv_zpl_proxy_secret, se recuerda "dirección del proxy -> IP real"
-+y esa IP es la que recibe el gamedll en ClientConnect (de ahí la toman ReGameDLL, AMXX, geoip...).
-+La red y los baneos del motor siguen usando la dirección real del socket (la del proxy), pero:
-+- un jugador del proxy se identifica por IP:puerto (todos comparten la IP del proxy);
-+- los límites por IP (rate limit, conexiones simultáneas) usan la IP real.
-+
-+Cuando el canal WebRTC se cierra (pestaña cerrada, red caída) el proxy manda, desde el mismo socket,
-+	\xff\xff\xff\xff zpldrop <secreto>
-+y el jugador se desconecta en el acto, en lugar de ocupar el slot hasta sv_timeout.
-+*/
-+#include "common.h"
-+#include "server.h"
-+#include "sv_zplweb.h"
-+
-+#define ZPL_REALIP_SLOTS 256
-+#define ZPL_REALIP_MAXLEN 46 // INET6_ADDRSTRLEN
-+#define ZPL_ACCOUNT_MAXLEN 64
-+
-+typedef struct
-+{
-+	netadr_t adr;     // socket del proxy para este jugador
-+	netadr_t realAdr; // IP real (puerto = el del proxy)
-+	char szIp[ZPL_REALIP_MAXLEN];
-+	char szAccount[ZPL_ACCOUNT_MAXLEN]; // cuenta verificada por el proxy ("DISCORD_<id>"), vacía si no hay
-+	double flTime;
-+} zplRealIp_t;
-+
-+static CVAR_DEFINE( g_cvZplProxySecret, "sv_zpl_proxy_secret", "", FCVAR_PROTECTED | FCVAR_PRIVILEGED, "ZPL Web: secreto compartido con zpl-proxy (vacío = IP real desactivada)" );
-+
-+static zplRealIp_t g_zplRealIps[ZPL_REALIP_SLOTS];
-+
-+// authid de cada slot de jugador, fijado al conectar (la tabla de arriba puede rotar):
-+// la cuenta (DISCORD_<id>) o, para invitados del proxy, GUEST_<n> (único por conexión)
-+static char g_szClientAccounts[MAX_CLIENTS][ZPL_ACCOUNT_MAXLEN];
-+static unsigned int g_iNextGuestId = 1;
-+
-+// Últimos authid con su IP real: amx_ban echa al jugador ANTES de hacer banid, así que al banear
-+// ya no está conectado y la IP sale de acá
-+#define ZPL_RECENT_IDS 128
-+typedef struct
-+{
-+	char szId[ZPL_ACCOUNT_MAXLEN];
-+	netadr_t adr;
-+} zplRecentId_t;
-+static zplRecentId_t g_zplRecentIds[ZPL_RECENT_IDS];
-+static int g_iRecentNext = 0;
-+
-+void zplWebServerInit( void )
-+{
-+	Cvar_RegisterVariable( &g_cvZplProxySecret );
-+	memset( g_zplRealIps, 0, sizeof( g_zplRealIps ));
-+	memset( g_szClientAccounts, 0, sizeof( g_szClientAccounts ));
-+	memset( g_zplRecentIds, 0, sizeof( g_zplRecentIds ));
-+}
-+
-+// Invitado del proxy: GUEST_<dígitos>
-+qboolean zplWebIsGuestId( const char *szId )
-+{
-+	const char *szRest;
-+
-+	if( Q_strncmp( szId, "GUEST_", 6 ))
-+		return false;
-+	szRest = szId + 6;
-+	if( !szRest[0] || Q_strlen( szId ) >= ZPL_ACCOUNT_MAXLEN )
-+		return false;
-+	for( ; *szRest; szRest++ )
-+	{
-+		if( *szRest < '0' || *szRest > '9' )
-+			return false;
-+	}
-+	return true;
-+}
-+
-+static void zplWebRememberId( const char *szId, netadr_t adr )
-+{
-+	zplRecentId_t *pEntry = &g_zplRecentIds[g_iRecentNext];
-+
-+	Q_strncpy( pEntry->szId, szId, sizeof( pEntry->szId ));
-+	pEntry->adr = adr;
-+	g_iRecentNext = ( g_iRecentNext + 1 ) % ZPL_RECENT_IDS;
-+}
-+
-+// IP real de un authid: primero entre los conectados, si no entre los recientes (el más nuevo gana)
-+qboolean zplWebFindIdAdr( const char *szId, netadr_t *pAdr )
-+{
-+	sv_client_t *cl = svs.clients ? zplWebFindClientByAccount( szId ) : NULL;
-+
-+	if( cl )
-+	{
-+		*pAdr = zplWebGetEffectiveAdr( cl->netchan.remote_address );
-+		return true;
-+	}
-+	for( int i = 1; i <= ZPL_RECENT_IDS; i++ )
-+	{
-+		const zplRecentId_t *pEntry = &g_zplRecentIds[( g_iRecentNext - i + ZPL_RECENT_IDS ) % ZPL_RECENT_IDS];
-+
-+		if( pEntry->szId[0] && !Q_strcmp( pEntry->szId, szId ))
-+		{
-+			*pAdr = pEntry->adr;
-+			return true;
-+		}
-+	}
-+	return false;
-+}
-+
-+/*
-+Ids de cuenta que el proxy puede asignar como authid:
-+	DISCORD_<snowflake>   login con Discord (solo dígitos)
-+	DEV_<nombre>          login de desarrollo (ZPL_AUTH_DEV=1 en el proxy; [a-z0-9_])
-+*/
-+qboolean zplWebIsAccountId( const char *szId )
-+{
-+	const char *szRest;
-+	qboolean bDigitsOnly;
-+
-+	if( !Q_strncmp( szId, "DISCORD_", 8 ))
-+	{
-+		szRest = szId + 8;
-+		bDigitsOnly = true;
-+	}
-+	else if( !Q_strncmp( szId, "DEV_", 4 ))
-+	{
-+		szRest = szId + 4;
-+		bDigitsOnly = false;
-+	}
-+	else return false;
-+
-+	size_t iLength = Q_strlen( szRest );
-+	if( iLength == 0 || iLength + ( szRest - szId ) >= ZPL_ACCOUNT_MAXLEN )
-+		return false;
-+
-+	for( size_t i = 0; i < iLength; i++ )
-+	{
-+		char c = szRest[i];
-+		qboolean bDigit = c >= '0' && c <= '9';
-+
-+		if( !bDigit && ( bDigitsOnly || !(( c >= 'a' && c <= 'z' ) || c == '_' )))
-+			return false;
-+	}
-+	return true;
-+}
-+
-+static qboolean zplWebIsValidIp( const char *szIp )
-+{
-+	size_t iLength = Q_strlen( szIp );
-+
-+	if( iLength == 0 || iLength >= ZPL_REALIP_MAXLEN )
-+		return false;
-+
-+	// Solo literales: IPv4 (dígitos y puntos) o IPv6 (hex, ':' y '.'), así NET_StringToAdr nunca resuelve DNS
-+	qboolean bIpv6 = Q_strchr( szIp, ':' ) != NULL;
-+
-+	for( size_t i = 0; i < iLength; i++ )
-+	{
-+		char c = szIp[i];
-+		qboolean bDigit = c >= '0' && c <= '9';
-+		qboolean bHex = ( c >= 'a' && c <= 'f' ) || ( c >= 'A' && c <= 'F' );
-+
-+		if( !( bDigit || c == '.' || ( bIpv6 && ( bHex || c == ':' ))))
-+			return false;
-+	}
-+	return true;
-+}
-+
-+static qboolean zplWebCheckSecret( const char *szGiven )
-+{
-+	const char *szSecret = g_cvZplProxySecret.string;
-+	return !COM_StringEmptyOrNULL( szSecret ) && !Q_strcmp( szGiven, szSecret );
-+}
-+
-+qboolean zplWebHandleRealIpPacket( netadr_t from )
-+{
-+	const char *szIp = Cmd_Argv( 2 );
-+	zplRealIp_t *pSlot = NULL;
-+	int i;
-+
-+	const char *szAccount = Cmd_Argc() == 4 ? Cmd_Argv( 3 ) : "";
-+
-+	// Sin secreto configurado la función está apagada; secreto incorrecto, IP o cuenta inválidas: se ignora en silencio
-+	if(( Cmd_Argc() != 3 && Cmd_Argc() != 4 ) || !zplWebCheckSecret( Cmd_Argv( 1 )))
-+		return false;
-+
-+	if( !zplWebIsValidIp( szIp ) || ( szAccount[0] && !zplWebIsAccountId( szAccount )))
-+		return false;
-+
-+	netadr_t realAdr;
-+	if( !NET_StringToAdr( szIp, &realAdr ))
-+		return false;
-+	realAdr.port = from.port;
-+
-+	// Reusar la entrada de esta dirección o pisar la más vieja
-+	for( i = 0; i < ZPL_REALIP_SLOTS; i++ )
-+	{
-+		if( g_zplRealIps[i].flTime > 0.0 && NET_CompareAdr( g_zplRealIps[i].adr, from ))
-+		{
-+			pSlot = &g_zplRealIps[i];
-+			break;
-+		}
-+		if( !pSlot || g_zplRealIps[i].flTime < pSlot->flTime )
-+			pSlot = &g_zplRealIps[i];
-+	}
-+
-+	pSlot->adr = from;
-+	pSlot->realAdr = realAdr;
-+	Q_strncpy( pSlot->szIp, szIp, sizeof( pSlot->szIp ));
-+	Q_strncpy( pSlot->szAccount, szAccount, sizeof( pSlot->szAccount ));
-+	pSlot->flTime = host.realtime > 0.0 ? host.realtime : 0.001;
-+	return true;
-+}
-+
-+static zplRealIp_t *zplWebFindSlot( netadr_t adr )
-+{
-+	if( COM_StringEmptyOrNULL( g_cvZplProxySecret.string ))
-+		return NULL;
-+
-+	for( int i = 0; i < ZPL_REALIP_SLOTS; i++ )
-+	{
-+		if( g_zplRealIps[i].flTime > 0.0 && NET_CompareAdr( g_zplRealIps[i].adr, adr ))
-+			return &g_zplRealIps[i];
-+	}
-+	return NULL;
-+}
-+
-+qboolean zplWebIsProxied( netadr_t adr )
-+{
-+	return zplWebFindSlot( adr ) != NULL;
-+}
-+
-+netadr_t zplWebGetEffectiveAdr( netadr_t adr )
-+{
-+	const zplRealIp_t *pSlot = zplWebFindSlot( adr );
-+	return pSlot ? pSlot->realAdr : adr;
-+}
-+
-+const char *zplWebGetClientAddress( netadr_t adr )
-+{
-+	static char szAddress[128];
-+	const char *szProxyAddress = NET_AdrToString( adr );
-+	const char *szPort = Q_strrchr( szProxyAddress, ':' );
-+	int i;
-+
-+	for( i = 0; i < ZPL_REALIP_SLOTS; i++ )
-+	{
-+		if( g_zplRealIps[i].flTime <= 0.0 || !NET_CompareAdr( g_zplRealIps[i].adr, adr ))
-+			continue;
-+
-+		// "ip:puerto" como espera el gamedll; el puerto es el del socket del proxy (el del navegador no existe)
-+		if( Q_strchr( g_zplRealIps[i].szIp, ':' ))
-+			Q_snprintf( szAddress, sizeof( szAddress ), "[%s]%s", g_zplRealIps[i].szIp, szPort ? szPort : "" );
-+		else
-+			Q_snprintf( szAddress, sizeof( szAddress ), "%s%s", g_zplRealIps[i].szIp, szPort ? szPort : "" );
-+		return szAddress;
-+	}
-+
-+	return szProxyAddress;
-+}
-+
-+qboolean zplWebHandleDropPacket( netadr_t from )
-+{
-+	zplRealIp_t *pSlot;
-+
-+	if( Cmd_Argc() != 2 || !zplWebCheckSecret( Cmd_Argv( 1 )))
-+		return false;
-+
-+	for( int i = 0; i < svs.maxclients; i++ )
-+	{
-+		sv_client_t *cl = &svs.clients[i];
-+
-+		if( cl->state < cs_connected || FBitSet( cl->flags, FCL_FAKECLIENT ))
-+			continue;
-+
-+		if( NET_CompareAdr( cl->netchan.remote_address, from ))
-+		{
-+			Con_Printf( "ZPL Web: %s cerró el canal, se libera el slot\n", cl->name );
-+			// false: así el gamedll recibe ClientDisconnect (AMXX client_disconnected); el aviso al cliente se pierde sin daño
-+			SV_DropClient( cl, false );
-+			break;
-+		}
-+	}
-+
-+	// La dirección del proxy puede reutilizarse para otro jugador: olvidar su IP real
-+	pSlot = zplWebFindSlot( from );
-+	if( pSlot )
-+		memset( pSlot, 0, sizeof( *pSlot ));
-+	return true;
-+}
-+
-+const char *zplWebGetPendingAccount( netadr_t from )
-+{
-+	const zplRealIp_t *pSlot = zplWebFindSlot( from );
-+	return ( pSlot && pSlot->szAccount[0] ) ? pSlot->szAccount : NULL;
-+}
-+
-+void zplWebOnClientConnect( const sv_client_t *cl, netadr_t from )
-+{
-+	const char *szAccount = zplWebGetPendingAccount( from );
-+	int iIndex = cl - svs.clients;
-+
-+	if( iIndex < 0 || iIndex >= MAX_CLIENTS )
-+		return;
-+
-+	if( szAccount )
-+		Q_strncpy( g_szClientAccounts[iIndex], szAccount, sizeof( g_szClientAccounts[iIndex] ));
-+	else if( zplWebIsProxied( from ))
-+		Q_snprintf( g_szClientAccounts[iIndex], sizeof( g_szClientAccounts[iIndex] ), "GUEST_%u", g_iNextGuestId++ );
-+	else
-+		g_szClientAccounts[iIndex][0] = 0;
-+
-+	if( g_szClientAccounts[iIndex][0] )
-+		zplWebRememberId( g_szClientAccounts[iIndex], zplWebGetEffectiveAdr( from ));
-+}
-+
-+const char *zplWebGetClientAccount( const sv_client_t *cl )
-+{
-+	int iIndex = cl - svs.clients;
-+
-+	if( iIndex < 0 || iIndex >= MAX_CLIENTS || !g_szClientAccounts[iIndex][0] )
-+		return NULL;
-+	return g_szClientAccounts[iIndex];
-+}
-+
-+sv_client_t *zplWebFindClientByAccount( const char *szAccount )
-+{
-+	for( int i = 0; i < svs.maxclients && i < MAX_CLIENTS; i++ )
-+	{
-+		if( svs.clients[i].state >= cs_connected && !FBitSet( svs.clients[i].flags, FCL_FAKECLIENT ) && !Q_strcmp( g_szClientAccounts[i], szAccount ))
-+			return &svs.clients[i];
-+	}
-+	return NULL;
-+}
-diff --git a/engine/server/sv_zplweb.h b/engine/server/sv_zplweb.h
-new file mode 100644
-index 00000000..d6a43ae9
---- /dev/null
-+++ b/engine/server/sv_zplweb.h
-@@ -0,0 +1,26 @@
-+/*
-+sv_zplweb.h - ZPL Web: IP real y cuenta de los jugadores que llegan por zpl-proxy
-+*/
-+#ifndef SV_ZPLWEB_H
-+#define SV_ZPLWEB_H
-+
-+#define ZPL_REALIP_COMMAND "zplrealip"
-+#define ZPL_DROP_COMMAND   "zpldrop"
-+
-+void zplWebServerInit( void );
-+qboolean zplWebHandleRealIpPacket( netadr_t from );
-+qboolean zplWebHandleDropPacket( netadr_t from );
-+const char *zplWebGetClientAddress( netadr_t adr );
-+qboolean zplWebIsProxied( netadr_t adr );
-+netadr_t zplWebGetEffectiveAdr( netadr_t adr ); // IP real si llega por el proxy; si no, adr
-+
-+// Cuentas (authid "DISCORD_<id>") verificadas por el proxy
-+qboolean zplWebIsAccountId( const char *szId );
-+const char *zplWebGetPendingAccount( netadr_t from ); // antes de tener slot (para rechazar baneados)
-+void zplWebOnClientConnect( const sv_client_t *cl, netadr_t from );
-+const char *zplWebGetClientAccount( const sv_client_t *cl ); // NULL si no tiene
-+sv_client_t *zplWebFindClientByAccount( const char *szAccount ); // también GUEST_<n>
-+qboolean zplWebIsGuestId( const char *szId ); // invitado del proxy: se banea solo por IP
-+qboolean zplWebFindIdAdr( const char *szId, netadr_t *pAdr ); // IP real de un authid conectado o reciente
-+
-+#endif // SV_ZPLWEB_H
 diff --git a/engine/wscript b/engine/wscript
-index f64dd37e..c3d42613 100644
+index f64dd37e..3e712a1d 100644
 --- a/engine/wscript
 +++ b/engine/wscript
 @@ -338,10 +338,17 @@ def build(bld):
@@ -1647,12 +1647,12 @@ index f64dd37e..c3d42613 100644
 -			if not node:
 -				bld.fatal('Put game data into rodir folder in source tree root')
 -			linkflags += ['--preload-file', '%s@/rodir' % node.path_from(bld.bldnode)]
-+			# ZPL Web: optimizar también en el enlazado (wasm-opt, incluido el código que agrega ASYNCIFY)
++			# cszm-web: optimizar también en el enlazado (wasm-opt, incluido el código que agrega ASYNCIFY)
 +			linkflags += ['-O3']
 +
-+			# ZPL Web: main module que exporta solo lo que piden los side modules (filesystem, ref, client, menu)
++			# cszm-web: main module que exporta solo lo que piden los side modules (filesystem, ref, client, menu)
 +			# y la página. La lista la arma tools/main_exports.py (MAIN_MODULE=1 exportaba toda la libc).
-+			szExports = bld.path.find_node('platform/emscripten/zpl_main_exports.txt').abspath()
++			szExports = bld.path.find_node('platform/emscripten/cszm_main_exports.txt').abspath()
 +			linkflags += ['-sMAIN_MODULE=2', '-sEXPORTED_FUNCTIONS=@%s' % szExports, '-sMODULARIZE=1', '-sEXPORT_NAME=Xash3D', '-sINVOKE_RUN=0',
 +				'-sFORCE_FILESYSTEM=1', '-lidbfs.js', '-sENVIRONMENT=web',
 +				'-sMIN_WEBGL_VERSION=2', '-sMAX_WEBGL_VERSION=2', '-sFULL_ES3=1',
@@ -1662,7 +1662,7 @@ index f64dd37e..c3d42613 100644
  		f(source = source,
  			target = 'xash',
 diff --git a/ref/gl/gl2_shim/gl2_shim.c b/ref/gl/gl2_shim/gl2_shim.c
-index cc2cdc46..5d00d5df 100644
+index cc2cdc46..2cb331a8 100644
 --- a/ref/gl/gl2_shim/gl2_shim.c
 +++ b/ref/gl/gl2_shim/gl2_shim.c
 @@ -606,6 +606,14 @@ int GL2_ShimInit( void )
@@ -1670,7 +1670,7 @@ index cc2cdc46..5d00d5df 100644
  		gl2wrap_config.incremental = gl2wrap_config.buf_storage = false;
  
 +#if XASH_EMSCRIPTEN
-+	// ZPL Web: la emulación de punteros de cliente de Emscripten no admite un IBO enlazado
++	// cszm-web: la emulación de punteros de cliente de Emscripten no admite un IBO enlazado
 +	// (dibujado de GL_QUADS) ni MapBufferRange real: siempre VAO + buffers con BufferData.
 +	gl2wrap_config.vao_mandatory = true;
 +	gl2wrap_config.supports_mapbuffer = false;
@@ -1681,21 +1681,21 @@ index cc2cdc46..5d00d5df 100644
  	if( gEngfuncs.Sys_CheckParm( "-minshaders" ))
  		gl2wrap_config.version = 100;
 diff --git a/scripts/waifulib/xcompile.py b/scripts/waifulib/xcompile.py
-index e5522add..7aac4ea7 100644
+index e5522add..85d662b1 100644
 --- a/scripts/waifulib/xcompile.py
 +++ b/scripts/waifulib/xcompile.py
 @@ -910,6 +910,9 @@ def configure(conf):
  	for k in c_config.MACRO_TO_DESTOS:
  		MACRO_TO_DESTOS[k] = c_config.MACRO_TO_DESTOS[k] # ordering is important
  	c_config.MACRO_TO_DESTOS  = MACRO_TO_DESTOS
-+	# ZPL Web: waf no conoce WebAssembly como CPU destino
++	# cszm-web: waf no conoce WebAssembly como CPU destino
 +	c_config.MACRO_TO_DEST_CPU['__wasm32__'] = 'wasm32'
 +	c_config.MACRO_TO_DEST_CPU['__wasm64__'] = 'wasm64'
  
  def post_compiler_cxx_configure(conf):
  	conf.msg('Target OS', conf.env.DEST_OS)
 diff --git a/wscript b/wscript
-index 53f7a6d7..28ed0b6c 100644
+index 53f7a6d7..87ddb89b 100644
 --- a/wscript
 +++ b/wscript
 @@ -133,7 +133,7 @@ def register_define(self, conf):
@@ -1703,7 +1703,7 @@ index 53f7a6d7..28ed0b6c 100644
  	Subproject('3rdparty/opusfile',     lambda x: x.env.CLIENT and not x.env.HAVE_SYSTEM_OPUSFILE),
  	Subproject('3rdparty/maintui',      lambda x: x.env.CLIENT and x.env.TUI, manual_checkout = True),
 -	Subproject('3rdparty/mainui',       lambda x: x.env.CLIENT and x.env.DEST_OS != 'android'),
-+	Subproject('3rdparty/mainui',       lambda x: x.env.CLIENT and x.env.DEST_OS not in ['android', 'emscripten']), # ZPL Web: el menú lo aporta cs16-client
++	Subproject('3rdparty/mainui',       lambda x: x.env.CLIENT and x.env.DEST_OS not in ['android', 'emscripten']), # cszm-web: el menú lo aporta cs16-client
  
  	# engine is obligated to provide VGUI interface in 32-bit builds on Windows/Linux/Mac as shared library
  	# on platforms supported only by Xash3D FWGS, freevgui can be linked statically into client library
@@ -1711,7 +1711,7 @@ index 53f7a6d7..28ed0b6c 100644
  		# Harbour doesn't allow linking to system freetype
  		conf.options.USE_STBTT        = True
  
-+	# ZPL Web: Emscripten = main module (xash.js/.wasm) + side modules (.so) cargados con dlopen
++	# cszm-web: Emscripten = main module (xash.js/.wasm) + side modules (.so) cargados con dlopen
 +	if conf.env.DEST_OS == 'emscripten':
 +		conf.options.GL          = False
 +		conf.options.GLES3COMPAT = True  # gl2_shim sobre WebGL2

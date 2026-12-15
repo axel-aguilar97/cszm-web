@@ -5,7 +5,7 @@ Salida en dist/packs/:
   cstrike-core.pk3    -> cstrike/ sin mapas ni binarios
   map-<nombre>.pk3    -> cada mapa de algún mod (bsp + res/txt/wad propios si existen)
   map-textures.pk3    -> los .wad de texturas recortados: solo las que usan esos mapas
-  <juego>-zpl.pk3     -> archivos propios comunes a todos los mods (content/<juego>/, sí van al repo)
+  <juego>-cszm.pk3     -> archivos propios comunes a todos los mods (content/<juego>/, sí van al repo)
   mod-<id>.pk3        -> recursos propios de cada mod (mods/<id>/content/cstrike/); si el mod no tiene, no hay pk3
   <juego>/liblist.gam -> sueltos: el motor detecta cada juego por este archivo en disco
   manifest.json       -> archivos, tamaños y hash corto (para versionar la caché del navegador), y por mod sus
@@ -308,20 +308,21 @@ def main():
     for szGame in ("valve", "cstrike"):
         listContent = collectContent(szGame)
         if listContent:
-            dictManifest[szGame].append(writePack(f"{szGame}-zpl.pk3", listContent))
+            dictManifest[szGame].append(writePack(f"{szGame}-cszm.pk3", listContent))
     for szMod, listModMaps in dictMods.items():
         listModContent = collectModContent(szMod)
         listPacks = [writePack(f"mod-{szMod}.pk3", listModContent)] if listModContent else []
         dictManifest["mods"][szMod] = {"packs": listPacks, "maps": listModMaps}
         print(f"mod {szMod}: {len(listModContent)} archivos propios, mapas {', '.join(listModMaps)}")
 
-    # Paquetes de mapas o mods que ya no corresponden (mapa fuera de los mods, mod sin recursos): fuera de dist/packs
-    setWritten = {dictEntry["file"] for dictEntry in dictManifest["maps"].values()}
+    # Paquetes que ya no están en el manifest (mapa fuera de los mods, mod sin recursos, nombre viejo): fuera de dist/packs
+    setWritten = {dictEntry["file"] for szKey in ("valve", "cstrike") for dictEntry in dictManifest[szKey]}
+    setWritten |= {dictEntry["file"] for dictEntry in dictManifest["maps"].values()}
     setWritten |= {dictPack["file"] for dictMod in dictManifest["mods"].values() for dictPack in dictMod["packs"]}
-    for pathOld in list(g_szOut.glob("map-*.pk3")) + list(g_szOut.glob("mod-*.pk3")):
-        if pathOld.name != "map-textures.pk3" and pathOld.name not in setWritten:
+    for pathOld in g_szOut.glob("*.pk3"):
+        if pathOld.name not in setWritten:
             pathOld.unlink()
-            print(f"borrado {pathOld.name} (ningún mod lo usa o el mod ya no tiene recursos propios)")
+            print(f"borrado {pathOld.name} (ya no está en el manifest)")
 
     (g_szOut / "manifest.json").write_text(json.dumps(dictManifest, indent=2), encoding="utf-8")
     print("manifest.json escrito")

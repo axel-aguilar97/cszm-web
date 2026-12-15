@@ -1,5 +1,5 @@
 // Menús de equipo, personaje y compra en HTML (reemplazan al menú nativo de cs16-client).
-// El cliente manda "menu.open" cuando llega VGUIMenu y "menu.close" con BuyClose (ver zpl_web_ui.cpp).
+// El cliente manda "menu.open" cuando llega VGUIMenu y "menu.close" con BuyClose (ver cszm_web_ui.cpp).
 // Las elecciones son los mismos comandos que usaba el menú nativo (jointeam, joinclass, alias de armas).
 
 import { onUi } from './bridge';

@@ -1,5 +1,5 @@
 diff --git a/include/build.h b/include/build.h
-index d2afd23..08f60b1 100644
+index d2afd23..1fd24b0 100644
 --- a/include/build.h
 +++ b/include/build.h
 @@ -63,6 +63,7 @@ Then you can use another oneliner to query all variables:
@@ -14,7 +14,7 @@ index d2afd23..08f60b1 100644
  		#define XASH_PSVITA 1
  	#elif defined __3DS__
  		#define XASH_3DS 1
-+	#elif defined __EMSCRIPTEN__ // ZPL Web: soporte web restaurado
++	#elif defined __EMSCRIPTEN__ // cszm-web: soporte web restaurado
 +		#define XASH_EMSCRIPTEN 1
  	#elif defined __wasi__
  		#define XASH_WASI 1

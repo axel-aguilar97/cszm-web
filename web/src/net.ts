@@ -1,15 +1,15 @@
-// Red del motor en el navegador: implementa Module.zplNet (ver engine/platform/emscripten/zpl_web.c).
-// Un RTCDataChannel no confiable y sin orden lleva los paquetes UDP del juego hasta zpl-proxy,
+// Red del motor en el navegador: implementa Module.cszmNet (ver engine/platform/emscripten/cszm_web.c).
+// Un RTCDataChannel no confiable y sin orden lleva los paquetes UDP del juego hasta cszm-proxy,
 // que los reenvía a xashds. El motor cree que habla UDP con una IP:puerto cualquiera:
 // las respuestas se le entregan como si vinieran de la última dirección a la que envió.
 
-export interface ZplNet {
+export interface CszmNet {
   send(iSocket: number, bufData: Uint8Array<ArrayBuffer>, iAddr: number, iPort: number): number;
   recv(iSocket: number): { data: Uint8Array; addr: number; port: number } | null;
 }
 
 export interface GameChannel {
-  net: ZplNet;
+  net: CszmNet;
   close(): void;
   stats(): { sent: number; received: number; dropped: number };
 }
@@ -69,7 +69,12 @@ export async function openGameChannel(szSignalUrl: string, szServerId: string, o
   });
   if (!response.ok) {
     pc.close();
-    throw new Error(`Señalización rechazada: ${response.status} ${await response.text()}`);
+    const szText = (await response.text()).trim();
+    // 403 = baneado (el texto ya explica motivo y vencimiento); 404, 429 y 503 también traen un texto para el jugador
+    if ([403, 404, 429, 503].includes(response.status) && szText) {
+      throw new Error(szText);
+    }
+    throw new Error(`Señalización rechazada: ${response.status} ${szText}`);
   }
   await pc.setRemoteDescription(await response.json());
 
@@ -79,7 +84,7 @@ export async function openGameChannel(szSignalUrl: string, szServerId: string, o
   ]);
   onLog?.('[net] canal de juego abierto');
 
-  const net: ZplNet = {
+  const net: CszmNet = {
     send(iSocket, bufData, iAddr, iPort) {
       if (channel.readyState !== 'open') return -1;
       iLastSocket = iSocket;

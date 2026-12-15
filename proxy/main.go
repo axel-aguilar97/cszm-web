@@ -1,4 +1,4 @@
-// zpl-proxy: puente WebRTC DataChannel <-> UDP para ZPL Web.
+// cszm-proxy: puente WebRTC DataChannel <-> UDP para cszm-web.
 //
 // Cada navegador abre un PeerConnection con un DataChannel no confiable ("game").
 // El proxy abre un socket UDP propio por jugador hacia el servidor elegido y copia paquetes en ambos sentidos.
@@ -10,13 +10,14 @@
 //
 // Variables de entorno:
 //
-//	ZPL_HTTP_ADDR     escucha HTTP de señalización (default ":8080")
-//	ZPL_ICE_PORT      puerto UDP único para todo el tráfico WebRTC (default 8443)
-//	ZPL_PUBLIC_IP     IP que se anuncia a los navegadores (default "127.0.0.1", desarrollo local)
-//	ZPL_MAX_SESSIONS  límite de jugadores simultáneos (default 64)
-//	ZPL_MAX_GUESTS_PER_IP  partidas de invitado a la vez desde una misma IP (default 4)
-//	ZPL_PROXY_SECRET  secreto compartido con xashds (sv_zpl_proxy_secret) para informar IP real y cuenta
-//	(servidores: ver servers.go; login: ver auth.go)
+//	CSZM_HTTP_ADDR     escucha HTTP de señalización (default ":8080")
+//	CSZM_ICE_PORT      puerto UDP único para todo el tráfico WebRTC (default 8443)
+//	CSZM_PUBLIC_IP     IP que se anuncia a los navegadores (default "127.0.0.1", desarrollo local)
+//	CSZM_MAX_SESSIONS  límite de jugadores simultáneos (default 64)
+//	CSZM_MAX_GUESTS_PER_IP  partidas de invitado a la vez desde una misma IP (default 4)
+//	CSZM_TRUST_FORWARDED  "1" detrás de Caddy: la IP del jugador sale de X-Forwarded-For (ver getClientIp)
+//	CSZM_PROXY_SECRET  secreto compartido con xashds (sv_cszm_proxy_secret) para informar IP real y cuenta
+//	(servidores: ver servers.go; login: ver auth.go; base de datos: ver db.go; acceso al sitio: ver access.go)
 package main
 
 import (
@@ -40,9 +41,9 @@ import (
 const (
 	maxPacketSize      = 4096 // NET_MAX_FRAGMENT del motor es menor; margen de sobra
 	udpIdleTimeout     = 2 * time.Minute
-	realIpCommand      = "zplrealip" // ver engine/server/sv_zplweb.c
-	dropCommand        = "zpldrop"   // el jugador cerró el canal: liberar su slot ya
-	proxyCommandPrefix = "zpl"       // comandos reservados al proxy
+	realIpCommand      = "cszmrealip" // ver engine/server/sv_cszmweb.c
+	dropCommand        = "cszmdrop"   // el jugador cerró el canal: liberar su slot ya
+	proxyCommandPrefix = "cszm"       // comandos reservados al proxy
 )
 
 // Encabezado de paquete fuera de banda de GoldSrc/Xash
@@ -61,6 +62,7 @@ var (
 
 	// Invitados (sin login): tope de sesiones a la vez por IP, para que nadie llene el servidor solo
 	g_iMaxGuestsPerIp int
+	g_bTrustForwarded bool // CSZM_TRUST_FORWARDED=1: detrás de Caddy (ver getClientIp)
 	g_guestMutex      sync.Mutex
 	g_guestsByIp      = map[string]int{}
 )
@@ -84,23 +86,25 @@ func getEnv(szKey, szDefault string) string {
 }
 
 func main() {
-	g_szProxySecret = os.Getenv("ZPL_PROXY_SECRET")
-	szHttpAddr := getEnv("ZPL_HTTP_ADDR", ":8080")
-	szPublicIp := getEnv("ZPL_PUBLIC_IP", "127.0.0.1")
+	g_szProxySecret = os.Getenv("CSZM_PROXY_SECRET")
+	szHttpAddr := getEnv("CSZM_HTTP_ADDR", ":8080")
+	szPublicIp := getEnv("CSZM_PUBLIC_IP", "127.0.0.1")
 
-	iIcePort, err := strconv.Atoi(getEnv("ZPL_ICE_PORT", "8443"))
+	iIcePort, err := strconv.Atoi(getEnv("CSZM_ICE_PORT", "8443"))
 	if err != nil {
-		log.Fatalf("ZPL_ICE_PORT inválido: %v", err)
+		log.Fatalf("CSZM_ICE_PORT inválido: %v", err)
 	}
-	iMaxSessions, err := strconv.Atoi(getEnv("ZPL_MAX_SESSIONS", "64"))
+	iMaxSessions, err := strconv.Atoi(getEnv("CSZM_MAX_SESSIONS", "64"))
 	if err != nil {
-		log.Fatalf("ZPL_MAX_SESSIONS inválido: %v", err)
+		log.Fatalf("CSZM_MAX_SESSIONS inválido: %v", err)
 	}
 	g_iMaxSessions = int64(iMaxSessions)
-	g_iMaxGuestsPerIp, err = strconv.Atoi(getEnv("ZPL_MAX_GUESTS_PER_IP", "4"))
+	g_iMaxGuestsPerIp, err = strconv.Atoi(getEnv("CSZM_MAX_GUESTS_PER_IP", "4"))
 	if err != nil || g_iMaxGuestsPerIp < 1 {
-		log.Fatalf("ZPL_MAX_GUESTS_PER_IP inválido")
+		log.Fatalf("CSZM_MAX_GUESTS_PER_IP inválido")
 	}
+
+	g_bTrustForwarded = os.Getenv("CSZM_TRUST_FORWARDED") == "1"
 
 	if err := loadServers(); err != nil {
 		log.Fatalf("servidores: %v", err)
@@ -113,21 +117,24 @@ func main() {
 
 	mux := http.NewServeMux()
 	initAuth()
+	initDb()
+	initAccess()
 	if isAuthEnabled() && g_szProxySecret == "" {
-		log.Fatalf("auth: con ZPL_AUTH_SECRET hace falta ZPL_PROXY_SECRET (la cuenta viaja a xashds firmada con él)")
+		log.Fatalf("auth: con CSZM_AUTH_SECRET hace falta CSZM_PROXY_SECRET (la cuenta viaja a xashds firmada con él)")
 	}
 	if strings.HasPrefix(g_szProxySecret, "dev-local-only") && !isLocalUrl(g_szPublicUrl) {
-		log.Fatalf("auth: ZPL_PROXY_SECRET es la de desarrollo y el sitio no es local: definir una propia en server/.env")
+		log.Fatalf("auth: CSZM_PROXY_SECRET es la de desarrollo y el sitio no es local: definir una propia en server/.env")
 	}
 	mux.HandleFunc("POST /rtc", handleSignal)
 	registerAuthRoutes(mux)
+	registerAccessRoutes(mux)
 	registerServerRoutes(mux)
 	registerApiRoutes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("ok"))
 	})
 
-	log.Printf("zpl-proxy: http %s | ice udp %d (anuncia %s) | %d servidores", szHttpAddr, iIcePort, szPublicIp, len(g_listServers))
+	log.Printf("cszm-proxy: http %s | ice udp %d (anuncia %s) | %d servidores", szHttpAddr, iIcePort, szPublicIp, len(g_listServers))
 	logServers()
 	startStatusPolling()
 	server := &http.Server{Addr: szHttpAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
@@ -167,6 +174,10 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ese servidor no existe", http.StatusNotFound)
 		return
 	}
+	if szDenied := checkAccess(r); szDenied != "" {
+		http.Error(w, szDenied, http.StatusForbidden)
+		return
+	}
 	// El login es opcional: con sesión el jugador entra con su cuenta (authid DISCORD_<id>),
 	// sin sesión entra como invitado (xashds le da GUEST_<n> y solo se lo puede banear por IP)
 	szAccount := ""
@@ -174,9 +185,15 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 		szAccount = sess.Account
 	}
 
-	szHttpIp, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		szHttpIp = r.RemoteAddr
+	szHttpIp := getClientIp(r)
+	// Baneo vigente (cuenta, o IP si es invitado): se corta acá y la página muestra el motivo. Si la base no
+	// responde se deja entrar (el servidor y sus plugins siguen aplicando lo suyo).
+	if ban, err := dbFindBan(szAccount, szHttpIp, server.Id); err != nil {
+		log.Printf("[%s] base: no se pudo revisar baneos: %v", r.RemoteAddr, err)
+	} else if ban != nil {
+		log.Printf("[%s] rechazado por baneo #%d (cuenta %q, servidor %s)", r.RemoteAddr, ban.iId, szAccount, server.Id)
+		http.Error(w, ban.message(), http.StatusForbidden)
+		return
 	}
 	if szAccount == "" && !acquireGuest(szHttpIp) {
 		http.Error(w, "demasiadas partidas de invitado desde tu conexión: iniciá sesión con Discord", http.StatusTooManyRequests)
@@ -199,6 +216,7 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	go dbTouchAccount(szAccount)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(signalMessage{Sdp: szAnswer, Type: "answer"})
 }
@@ -221,7 +239,7 @@ func createSession(server *gameServer, szOfferSdp, szRemote, szHttpIp, szAccount
 	var closeOnce sync.Once
 	var udpConn *net.UDPConn
 	var udpMutex sync.Mutex
-	var bufRealIp []byte // paquete "zplrealip" ya armado (nil si no hay secreto)
+	var bufRealIp []byte // paquete "cszmrealip" ya armado (nil si no hay secreto)
 	// Sesión de la cuenta en g_accountSessions: se registra recién al negociar bien (una oferta inválida no debe
 	// cerrar la partida que la cuenta ya tiene abierta). 0 = sin registrar.
 	var iAccountSessionId atomic.Uint64
@@ -338,6 +356,27 @@ func createSession(server *gameServer, szOfferSdp, szRemote, szHttpIp, szAccount
 	return pc.LocalDescription().SDP, nil
 }
 
+// IP del navegador en el pedido HTTP. En producción el pedido llega por Caddy (CSZM_TRUST_FORWARDED=1): la IP real
+// está en X-Forwarded-For, que Caddy escribe él mismo (descarta la que mande el cliente). Solo se le cree a una
+// conexión que viene de una red privada (la de Docker), nunca a una de internet.
+func getClientIp(r *http.Request) string {
+	szIp, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		szIp = r.RemoteAddr
+	}
+	if !g_bTrustForwarded {
+		return szIp
+	}
+	if ipRemote := net.ParseIP(szIp); ipRemote == nil || !(ipRemote.IsPrivate() || ipRemote.IsLoopback()) {
+		return szIp
+	}
+	listForwarded := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	if ipClient := net.ParseIP(strings.TrimSpace(listForwarded[len(listForwarded)-1])); ipClient != nil {
+		return ipClient.String()
+	}
+	return szIp
+}
+
 func dialGameServer(szAddress string) (*net.UDPConn, error) {
 	addr, err := net.ResolveUDPAddr("udp4", szAddress)
 	if err != nil {
@@ -402,7 +441,7 @@ func releaseGuest(szIp string) {
 	g_guestsByIp[szIp]--
 }
 
-// Una cuenta juega en una sola pestaña: la sesión nueva cierra la anterior (que el servidor desconecta con zpldrop)
+// Una cuenta juega en una sola pestaña: la sesión nueva cierra la anterior (que el servidor desconecta con cszmdrop)
 func registerAccountSession(szAccount string, closeSession func(string)) uint64 {
 	iSessionId := g_iNextSessionId.Add(1)
 

@@ -246,8 +246,8 @@ export const KEY_ACTIONS: KeyAction[] = [
   { command: 'radio3', label: 'Radio: respuestas', def: 'c' },
 ];
 
-const STORAGE_KEY = 'zpl-settings';
-const KEYS_STORAGE_KEY = 'zpl-keys';
+const STORAGE_KEY = 'cszm-settings';
+const KEYS_STORAGE_KEY = 'cszm-keys';
 
 export type SettingsValues = Record<string, SettingValue>;
 export const BIND_SLOTS = 2; // teclas por acción: principal y secundaria
@@ -283,7 +283,7 @@ export function saveValues(values: SettingsValues): void {
 }
 
 // Para lo que dibuja la página (HUD, scoreboard): avisa cada vez que se guardan las opciones
-const SETTINGS_EVENT = 'zpl-settings';
+const SETTINGS_EVENT = 'cszm-settings';
 
 export function onSettingsChange(listener: (values: SettingsValues) => void): void {
   window.addEventListener(SETTINGS_EVENT, () => listener(loadValues()));

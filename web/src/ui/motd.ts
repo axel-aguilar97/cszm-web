@@ -115,7 +115,7 @@ export function initMotd(modal: GameModal): void {
   });
 }
 
-// Para probar con ?dev: zpl.motdTest('<b>hola</b>')
+// Para probar con ?dev: cszm.motdTest('<b>hola</b>')
 export function motdTestText(szText: string): string {
   return `motd\t${JSON.stringify({ title: 'Prueba de MOTD', text: szText })}`;
 }

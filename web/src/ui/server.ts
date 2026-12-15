@@ -1,4 +1,4 @@
-// Canal del servidor (mensaje de usuario ZplUi, ver plugins/include/zpl_web_ui.inc): el cliente junta los trozos
+// Canal del servidor (mensaje de usuario CszmUi, ver plugins/include/cszm_web_ui.inc): el cliente junta los trozos
 // y la página recibe "srv.<tipo>". Modales por plantilla (templates.ts) y widgets persistentes del HUD.
 
 import { onUi } from './bridge';

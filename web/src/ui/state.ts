@@ -1,4 +1,4 @@
-// Estado de partida que manda el cliente (eventos "players" y "round", ver zpl_web_ui.cpp).
+// Estado de partida que manda el cliente (eventos "players" y "round", ver cszm_web_ui.cpp).
 // La barra superior y el scoreboard se suscriben y se redibujan cuando cambia.
 
 import { onUi } from './bridge';
@@ -29,7 +29,7 @@ export interface RoundState {
 }
 
 export interface GameState {
-  enabled: boolean; // zpl_webui en el cliente
+  enabled: boolean; // cszm_webui en el cliente
   players: PlayerState[];
   local: number;
   round: RoundState | null;

@@ -17,25 +17,63 @@ services:
     restart: unless-stopped
     environment:
       # Lista de servidores (destinos y estado para el inicio) y mods (nombre visible): solo lectura
-      ZPL_SERVERS_FILE: "/etc/cszm/servers.json"
-      ZPL_MODS_DIR: "/etc/cszm/mods"
-      ZPL_ICE_PORT: "8443"
-      ZPL_PUBLIC_IP: "127.0.0.1"   # desarrollo local; en producción, la IP pública del host
-      # Login (proxy/auth.go). En producción, en server/.env: ZPL_AUTH_SECRET largo y aleatorio,
-      # DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET, ZPL_PUBLIC_URL=https://... y ZPL_AUTH_DEV=0.
-      ZPL_AUTH_SECRET: "${ZPL_AUTH_SECRET:-dev-local-only-auth-secret-not-for-production}"
-      ZPL_PUBLIC_URL: "${ZPL_PUBLIC_URL:-http://localhost:5173}"
+      CSZM_SERVERS_FILE: "/etc/cszm/servers.json"
+      CSZM_MODS_DIR: "/etc/cszm/mods"
+      CSZM_ICE_PORT: "8443"
+      CSZM_PUBLIC_IP: "127.0.0.1"   # desarrollo local; en producción, la IP pública del host
+      # Login (proxy/auth.go). En producción, en server/.env: CSZM_AUTH_SECRET largo y aleatorio,
+      # DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET, CSZM_PUBLIC_URL=https://... y CSZM_AUTH_DEV=0.
+      CSZM_AUTH_SECRET: "${CSZM_AUTH_SECRET:-dev-local-only-auth-secret-not-for-production}"
+      CSZM_PUBLIC_URL: "${CSZM_PUBLIC_URL:-http://localhost:5173}"
       DISCORD_CLIENT_ID: "${DISCORD_CLIENT_ID:-}"
       DISCORD_CLIENT_SECRET: "${DISCORD_CLIENT_SECRET:-}"
-      ZPL_AUTH_DEV: "${ZPL_AUTH_DEV:-1}"   # login sin Discord: el proxy lo rechaza fuera de localhost
+      CSZM_AUTH_DEV: "${CSZM_AUTH_DEV:-1}"   # login sin Discord: el proxy lo rechaza fuera de localhost
       # Secreto proxy <-> servidores para la IP real y la cuenta. Valor de desarrollo: en producción definir
-      # ZPL_PROXY_SECRET en server/.env (ignorado por git) con un valor aleatorio largo.
-      ZPL_PROXY_SECRET: "${ZPL_PROXY_SECRET:-dev-local-only}"
+      # CSZM_PROXY_SECRET en server/.env (ignorado por git) con un valor aleatorio largo.
+      CSZM_PROXY_SECRET: "${CSZM_PROXY_SECRET:-dev-local-only}"
+      # Base de datos (proxy/db.go): cuentas, admins, baneos. El proxy aplica las migraciones al arrancar.
+      CSZM_DB_HOST: "db"
+      CSZM_DB_NAME: "cszm"
+      CSZM_DB_USER: "cszm_proxy"
+      CSZM_DB_PASSWORD: "${CSZM_DB_PROXY_PASSWORD:-dev-local-only-db-proxy}"
+      CSZM_MIGRATIONS_DIR: "/etc/cszm/migrations"
     volumes:
       - ../servers/servers.json:/etc/cszm/servers.json:ro
       - ../mods:/etc/cszm/mods:ro
+      - ./db/migrations:/etc/cszm/migrations:ro
+    depends_on:
+      db:
+        condition: service_healthy
     networks: [gamenet]
     ports:
       # Solo en loopback mientras el sitio sea privado (recursos de Valve)
       - "127.0.0.1:8080:8080/tcp"   # señalización y API (el dev server de Vite lo reenvía)
       - "127.0.0.1:8443:8443/udp"   # tráfico WebRTC (un solo puerto)
+
+  # MariaDB: una sola base para todo el sitio y todos los servidores. Sin puertos publicados: solo la red interna.
+  # Usuarios (server/db/init/01-users.sh, SOLO al crear el volumen): cszm_proxy (dueño del esquema, aplica las
+  # migraciones) y cszm_game (servidores: leer y escribir datos, sin crear ni borrar tablas). Contraseñas en server/.env
+# (la de root no es aleatoria a propósito: MariaDB imprime la aleatoria en el log).
+  # Para mirar la base: docker compose -f server/docker-compose.yml exec db mariadb -u cszm_proxy -p cszm
+  db:
+    image: mariadb:11.8
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: "cszm"
+      MARIADB_ROOT_PASSWORD: "${CSZM_DB_ROOT_PASSWORD:-dev-local-only-db-root}"
+      MARIADB_AUTO_UPGRADE: "1"
+      TZ: "UTC"   # todas las fechas de la base en UTC
+      CSZM_DB_PROXY_PASSWORD: "${CSZM_DB_PROXY_PASSWORD:-dev-local-only-db-proxy}"
+      CSZM_DB_GAME_PASSWORD: "${CSZM_DB_GAME_PASSWORD:-dev-local-only-db-game}"
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [gamenet]
+
+volumes:
+  db-data: {}

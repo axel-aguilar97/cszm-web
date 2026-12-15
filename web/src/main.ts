@@ -1,10 +1,11 @@
+import './migrate'; // primero: pasa las claves zpl-* guardadas a cszm-* antes de que nada las lea
 import './style.css';
 import { allPackEntries, fetchCached, fetchEngineManifest, fetchManifest, pruneCache, type PackEntry } from './assetCache';
 import {
   BASE_DIR, createEngine, executeCommand, getVoiceStats, isInGame, setMicAllowed, startEngine,
   type GameFile, type XashModule,
 } from './engine';
-import { openGameChannel, type GameChannel, type ZplNet } from './net';
+import { openGameChannel, type GameChannel, type CszmNet } from './net';
 import { createServerPicker } from './servers';
 import {
   devLogin, getAuthState, logout, onLoginResult, openDiscordLoginPopup, startDiscordLogin,
@@ -33,11 +34,11 @@ const GAME_SERVER_ADDRESS = '10.27.0.1:27015';
 const ENGINE_LOADER_FILES = ['xash.js', 'xash.wasm'];
 
 // Config que la página escribe en el FS del motor y ejecuta al arrancar: nombre, opciones y conexión
-const STARTUP_CFG = 'zplweb.cfg';
+const STARTUP_CFG = 'cszmweb.cfg';
 
-const NICK_KEY = 'zpl-nick';
-const MUTE_KEY = 'zpl-muted';
-const EXIT_MESSAGE_KEY = 'zpl-exit-message';
+const NICK_KEY = 'cszm-nick';
+const MUTE_KEY = 'cszm-muted';
+const EXIT_MESSAGE_KEY = 'cszm-exit-message';
 const MAX_LOG_LINES = 400;
 // Tiempo máximo para volver a entrar después de un cambio de mapa (descarga de recursos incluida)
 const CHANGELEVEL_TIMEOUT_MS = 90000;
@@ -46,7 +47,7 @@ const SERVER_ERROR_EXIT_MS = 3000;
 // Al entrar con la cuenta en partida: cuánto sigue abierto el canal del invitado (el último paquete del motor)
 const ACCOUNT_SWITCH_CLOSE_MS = 1000;
 
-// ?dev: herramientas de depuración (consola del motor, log con F1, objeto zpl en DevTools).
+// ?dev: herramientas de depuración (consola del motor, log con F1, objeto cszm en DevTools).
 // ?dev=2 además prende el log de desarrollo del motor (imprime errores GL en cada frame: más lento).
 // Solo en el servidor de desarrollo (npm run dev): en el sitio publicado ?dev no abre la consola a nadie.
 const g_szDevParam = import.meta.env.DEV ? new URLSearchParams(location.search).get('dev') : null;
@@ -76,11 +77,12 @@ const g_elMenuDevLogin = document.querySelector<HTMLButtonElement>('#menu-dev-lo
 const g_elServerList = document.querySelector<HTMLDivElement>('#server-list')!;
 const g_elInvite = document.querySelector<HTMLButtonElement>('#invite')!;
 const g_elServerMessage = document.querySelector<HTMLParagraphElement>('#server-message')!;
+const g_elAccessHint = document.querySelector<HTMLParagraphElement>('#access-hint')!;
 
 type PageState = 'home' | 'loading' | 'playing';
 
 let g_szState: PageState = 'home';
-// A dónde va el teclado en el motor: game, message (chat), console o menu (zpl_web: evento "keydest")
+// A dónde va el teclado en el motor: game, message (chat), console o menu (cszm_web: evento "keydest")
 let g_szKeyDest = 'game';
 let g_listLogLines: string[] = [];
 let g_engine: XashModule | null = null;
@@ -97,7 +99,7 @@ let g_szServerId = ''; // servidor de la partida (elegido en el inicio)
 
 // El motor habla siempre con este objeto y este con el canal actual: al iniciar sesión en partida se abre
 // un canal nuevo (el proxy toma la cuenta de la cookie al crearlo) y se cambia sin reiniciar el motor.
-const g_net: ZplNet = {
+const g_net: CszmNet = {
   send: (iSocket, bufData, iAddr, iPort) => g_channel ? g_channel.net.send(iSocket, bufData, iAddr, iPort) : -1,
   recv: (iSocket) => g_channel ? g_channel.net.recv(iSocket) : null,
 };
@@ -158,7 +160,7 @@ function sanitizeNick(szNick: string): string {
 function buildStartupConfig(szNick: string): string {
   const { values, binds } = loadAllSettings();
   const listLines = [
-    '// Generado por la página (ZPL Web) en cada arranque',
+    '// Generado por la página (cszm-web) en cada arranque',
     `name "${szNick}"`,
     ...allCommands(values, binds),
     ...volumeCommands(),
@@ -255,9 +257,9 @@ function buildArgs(): string[] {
 }
 
 async function measureFrames(engine: XashModule, iSeconds: number): Promise<Record<string, string>> {
-  const stats = (engine as unknown as { zplFrameStats?: { listWork: number[]; iLoops: number } }).zplFrameStats;
+  const stats = (engine as unknown as { cszmFrameStats?: { listWork: number[]; iLoops: number } }).cszmFrameStats;
   if (!stats) {
-    return { error: 'sin datos (motor sin bucle zplWebWaitFrame)' };
+    return { error: 'sin datos (motor sin bucle cszmWebWaitFrame)' };
   }
   stats.listWork.length = 0;
   const iLoopsStart = stats.iLoops;
@@ -274,7 +276,7 @@ async function measureFrames(engine: XashModule, iSeconds: number): Promise<Reco
   };
 }
 
-// --- Eventos del motor (zpl_web.c)
+// --- Eventos del motor (cszm_web.c)
 
 // Motivos conocidos del servidor, en español
 const SERVER_MESSAGES: Array<[RegExp, string]> = [
@@ -424,8 +426,8 @@ async function startGame(): Promise<void> {
     g_engine = await createEngine(g_elCanvas, listFiles, engineVersions, appendLog, g_net, onEngineEvent);
     const engine = g_engine;
     if (g_bDebug) {
-      // depuración desde DevTools: zpl.cmd('status'), zpl.stats(), zpl.frameStats(), zpl.voiceStats()
-      (window as unknown as { zpl: unknown }).zpl = {
+      // depuración desde DevTools: cszm.cmd('status'), cszm.stats(), cszm.frameStats(), cszm.voiceStats()
+      (window as unknown as { cszm: unknown }).cszm = {
         engine,
         cmd: (szCommand: string) => executeCommand(engine, szCommand),
         stats: () => g_channel?.stats(),
@@ -443,6 +445,9 @@ async function startGame(): Promise<void> {
     const szMessage = error instanceof Error ? error.message : String(error);
     appendLog(`[web] ${szMessage}`, true);
     setStatus(`No se pudo entrar: ${szMessage}`, true);
+    // Si el canal ya estaba abierto (falló el motor), cerrarlo: si no, el proxy guarda el lugar hasta 2 minutos
+    g_channel?.close();
+    g_channel = null;
     g_szState = 'home';
     g_servers.setLocked(false);
     updatePlayButton();
@@ -516,9 +521,9 @@ onUi('ready', (data) => {
   }
 });
 
-// Solo con ?dev: zpl.modalTest() muestra un modal de ejemplo (prueba de teclas, puntero y estilos)
+// Solo con ?dev: cszm.modalTest() muestra un modal de ejemplo (prueba de teclas, puntero y estilos)
 function openTestModal(): void {
-  const echo = (szText: string) => () => sendCommands([`echo "[ZPL Web] modal: ${szText}"`]);
+  const echo = (szText: string) => () => sendCommands([`echo "[cszm-web] modal: ${szText}"`]);
   const spec: ModalSpec = {
     id: 'test',
     title: 'Elegí tu equipo',
@@ -686,7 +691,7 @@ async function setMicEnabled(bEnabled: boolean): Promise<boolean> {
   g_options.setMic(bEnabled);
   if (g_engine) {
     setMicAllowed(g_engine, bEnabled);
-    executeCommand(g_engine, `echo "[ZPL Web] Microfono ${bEnabled ? 'activado (hablar con K)' : 'desactivado'}"`);
+    executeCommand(g_engine, `echo "[cszm-web] Microfono ${bEnabled ? 'activado (hablar con K)' : 'desactivado'}"`);
   }
   return bEnabled;
 }
@@ -825,6 +830,25 @@ async function refreshAccount(): Promise<void> {
     g_elNick.value = sanitizeNick(g_auth.name);
   }
   updateGuestBox();
+  // Texto del inicio según quién puede jugar (proxy/access.go)
+  const szMode = g_auth.access?.mode ?? 'public';
+  g_elAccessHint.textContent = szMode === 'public'
+    ? 'Podés jugar como invitado. Con Discord tus datos quedan asociados a tu cuenta.'
+    : szMode === 'accounts'
+      ? 'Para jugar, iniciá sesión con Discord: tu progreso queda asociado a tu cuenta.'
+      : 'Por ahora el sitio es privado: solo pueden jugar las cuentas invitadas.';
+  // Sitio privado (proxy/access.go): sin acceso no se baja nada ni se juega; el motivo queda en el inicio
+  const szDenied = getAccessDenied();
+  if (g_szState === 'home') {
+    if (szDenied) {
+      setStatus(szDenied);
+      g_elStatus.dataset.access = '1';
+    } else if (g_elStatus.dataset.access) {
+      setStatus(''); // ya tiene acceso (inició sesión): sacar el aviso
+      g_elStatus.dataset.access = '';
+    }
+  }
+  updatePlayButton();
 }
 
 // Bloque "Jugás como invitado" del menú en partida (solo si hay algún login disponible)
@@ -929,7 +953,6 @@ g_elLogout.addEventListener('click', () => void logout().then(refreshAccount));
 
 // --- Inicio
 
-localStorage.removeItem('zpl-web-id'); // id por navegador de versiones anteriores: ya no se usa
 g_elNick.value = localStorage.getItem(NICK_KEY) ?? '';
 const szExitMessage = sessionStorage.getItem(EXIT_MESSAGE_KEY);
 if (szExitMessage) {
@@ -953,9 +976,13 @@ if (g_szGpuWarning) {
 }
 
 // Jugar: solo en el inicio, con WebGL 2 y un servidor en línea elegido
+function getAccessDenied(): string {
+  return g_auth?.access?.denied ?? '';
+}
+
 function updatePlayButton(): void {
   const server = g_servers.getSelected();
-  g_elPlay.disabled = g_szState !== 'home' || g_gpuStatus.kind === 'no-webgl2' || !server?.online;
+  g_elPlay.disabled = g_szState !== 'home' || g_gpuStatus.kind === 'no-webgl2' || !server?.online || getAccessDenied() !== '';
 }
 
 const g_servers = createServerPicker(g_elServerList, g_elInvite, g_elServerMessage, updatePlayButton);

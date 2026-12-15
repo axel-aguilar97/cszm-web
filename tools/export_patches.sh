@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exporta los cambios locales de .work/<repo> (y de sus submódulos) a patches/<repo>/
-# como un parche por repositorio: patches/<repo>/[<submódulo>/]0001-zpl-web.patch
+# como un parche por repositorio: patches/<repo>/[<submódulo>/]0001-cszm-web.patch
 # Después de exportar, tools/fetch_sources.sh debe reproducir exactamente el mismo árbol.
 set -euo pipefail
 
@@ -17,7 +17,7 @@ exportRepo() {
 	git -C "$szDir" add -N .
 
 	# Raíz (sin cambios de punteros de submódulos)
-	git -C "$szDir" diff --ignore-submodules=all --binary > "$szOutRoot/0001-zpl-web.patch"
+	git -C "$szDir" diff --ignore-submodules=all --binary > "$szOutRoot/0001-cszm-web.patch"
 
 	# Submódulos con cambios
 	local szSub
@@ -26,7 +26,7 @@ exportRepo() {
 		git -C "$szDir/$szSub" add -N .
 		if [[ -n "$(git -C "$szDir/$szSub" status --porcelain --untracked-files=no)" ]]; then
 			mkdir -p "$szOutRoot/$szSub"
-			git -C "$szDir/$szSub" diff --binary > "$szOutRoot/$szSub/0001-zpl-web.patch"
+			git -C "$szDir/$szSub" diff --binary > "$szOutRoot/$szSub/0001-cszm-web.patch"
 		fi
 	done < <(git -C "$szDir" submodule foreach --recursive --quiet 'echo "$displaypath"')
 

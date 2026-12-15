@@ -12,10 +12,10 @@ import sys
 from pathlib import Path
 
 g_pathRoot = Path(__file__).resolve().parent.parent
-g_pathList = g_pathRoot / ".work" / "engine" / "engine" / "platform" / "emscripten" / "zpl_main_exports.txt"
+g_pathList = g_pathRoot / ".work" / "engine" / "engine" / "platform" / "emscripten" / "cszm_main_exports.txt"
 
 # Funciones del motor que llama la página (web/src/engine.ts, ccall) y el arranque
-g_listPageExports = ["main", "zplExecuteCommand", "zplWebIsInGame", "zplVoiceSetMicAllowed", "zplVoiceGetStat"]
+g_listPageExports = ["main", "cszmExecuteCommand", "cszmWebIsInGame", "cszmVoiceSetMicAllowed", "cszmVoiceGetStat"]
 
 # Las pone el runtime de Emscripten, no hace falta exportarlas
 g_setRuntime = {"memory", "__memory_base", "__table_base", "__indirect_function_table"}
@@ -111,9 +111,9 @@ def main():
     setListed = {szLine[1:] for szLine in g_pathList.read_text(encoding="utf-8").split()}
     listMissing = [szName for szName in listNeeded if szName not in setListed]
     if listMissing:
-        raise SystemExit("Faltan en zpl_main_exports.txt (correr 'python tools/main_exports.py write' y "
+        raise SystemExit("Faltan en cszm_main_exports.txt (correr 'python tools/main_exports.py write' y "
                          "recompilar el motor): " + ", ".join(listMissing))
-    print(f"zpl_main_exports.txt cubre los {len(listNeeded)} símbolos que piden los side modules")
+    print(f"cszm_main_exports.txt cubre los {len(listNeeded)} símbolos que piden los side modules")
 
 
 if __name__ == "__main__":

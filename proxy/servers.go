@@ -10,9 +10,9 @@ package main
 //
 // Variables de entorno:
 //
-//	ZPL_SERVERS_FILE  lista de servidores (default "/etc/cszm/servers.json")
-//	ZPL_MODS_DIR      carpeta mods/ del repo, para el nombre visible de cada mod (default "/etc/cszm/mods")
-//	ZPL_GAME_PORT     puerto UDP de los servidores en la red interna (default 27015)
+//	CSZM_SERVERS_FILE  lista de servidores (default "/etc/cszm/servers.json")
+//	CSZM_MODS_DIR      carpeta mods/ del repo, para el nombre visible de cada mod (default "/etc/cszm/mods")
+//	CSZM_GAME_PORT     puerto UDP de los servidores en la red interna (default 27015)
 
 import (
 	"bytes"
@@ -72,9 +72,9 @@ var (
 
 // Lee la lista al arrancar: un error acá frena el proxy (mejor que arrancar sin servidores)
 func loadServers() error {
-	szFile := getEnv("ZPL_SERVERS_FILE", "/etc/cszm/servers.json")
-	szModsDir := getEnv("ZPL_MODS_DIR", "/etc/cszm/mods")
-	szPort := getEnv("ZPL_GAME_PORT", "27015")
+	szFile := getEnv("CSZM_SERVERS_FILE", "/etc/cszm/servers.json")
+	szModsDir := getEnv("CSZM_MODS_DIR", "/etc/cszm/mods")
+	szPort := getEnv("CSZM_GAME_PORT", "27015")
 
 	bufData, err := os.ReadFile(szFile)
 	if err != nil {

@@ -1,7 +1,7 @@
 // Descarga de archivos del juego con caché persistente (Cache Storage).
 // La URL lleva ?v=<hash> del manifest: si el archivo cambia, cambia la clave y se baja de nuevo.
 
-const CACHE_PREFIX = 'zpl-web-assets-';
+const CACHE_PREFIX = 'cszm-web-assets-';
 const CACHE_NAME = `${CACHE_PREFIX}v1`;
 
 export type ProgressCallback = (iLoaded: number, iTotal: number) => void;

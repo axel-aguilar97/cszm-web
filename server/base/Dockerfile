@@ -53,12 +53,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& useradd -m -u 1000 xash
 COPY --from=engine /out/ /opt/xashds/
-COPY --from=addons /stage/cstrike/ /opt/zpl/overlay/cstrike/
-COPY server/base/overlay/ /opt/zpl/overlay/
+COPY --from=addons /stage/cstrike/ /opt/cszm/overlay/cstrike/
+COPY server/base/overlay/ /opt/cszm/overlay/
 COPY server/base/entrypoint.sh /entrypoint.sh
-# /var/lib/zpl/yapb-train: volumen con lo que YaPB calcula de cada mapa (ver entrypoint.sh)
-RUN chmod +x /entrypoint.sh && mkdir -p /var/lib/zpl/yapb-train \
-	&& chown -R xash:xash /opt/xashds /opt/zpl /var/lib/zpl
+# /var/lib/cszm/yapb-train: volumen con lo que YaPB calcula de cada mapa (ver entrypoint.sh)
+RUN chmod +x /entrypoint.sh && mkdir -p /var/lib/cszm/yapb-train \
+	&& chown -R xash:xash /opt/xashds /opt/cszm /var/lib/cszm
 USER xash
 WORKDIR /opt/xashds
 EXPOSE 27015/udp
@@ -68,12 +68,12 @@ ENTRYPOINT ["/entrypoint.sh"]
 FROM base AS mod
 ARG MOD
 # Configs (plugins.ini, server.cfg, mapcycle...) y recursos propios del mod, encima de la base
-COPY --chown=xash:xash mods/${MOD}/overlay/ /opt/zpl/overlay/
-COPY --chown=xash:xash mods/${MOD}/content/ /opt/zpl/overlay/
+COPY --chown=xash:xash mods/${MOD}/overlay/ /opt/cszm/overlay/
+COPY --chown=xash:xash mods/${MOD}/content/ /opt/cszm/overlay/
 # Plugins propios del mod, compilados con el mismo amxxpc (un error acá rompe solo este mod)
 COPY --chown=xash:xash mods/${MOD}/plugins/ /tmp/mod-plugins/
 RUN test -n "${MOD}" || { echo "ERROR: falta el build arg MOD"; exit 1; } \
-	&& cd /opt/zpl/overlay/cstrike/addons/amxmodx/scripting \
+	&& cd /opt/cszm/overlay/cstrike/addons/amxmodx/scripting \
 	&& for szSma in /tmp/mod-plugins/*.sma; do \
 		[ -e "$szSma" ] || continue; \
 		szOut="../plugins/$(basename "${szSma%.sma}").amxx"; \
@@ -82,5 +82,5 @@ RUN test -n "${MOD}" || { echo "ERROR: falta el build arg MOD"; exit 1; } \
 		[ -s "$szOut" ] || { echo "ERROR: no compilo $szSma"; exit 1; }; \
 	done \
 	&& rm -rf /tmp/mod-plugins \
-	&& find /opt/zpl/overlay -name .gitkeep -delete
-ENV ZPL_MOD=${MOD}
+	&& find /opt/cszm/overlay -name .gitkeep -delete
+ENV CSZM_MOD=${MOD}

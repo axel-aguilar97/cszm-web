@@ -7,7 +7,7 @@
 //   /xash/cstrike/*.pk3
 //   /xash/cstrike/cl_dlls/*.so   <- cs16-client (client + menu)
 
-import type { ZplNet } from './net';
+import type { CszmNet } from './net';
 
 export const BASE_DIR = '/xash';
 
@@ -40,8 +40,8 @@ interface XashModuleConfig {
   locateFile(szPath: string): string;
   print(szText: string): void;
   printErr(szText: string): void;
-  zplNet?: ZplNet; // red del motor (zpl_web.c lee Module.zplNet)
-  zplOnEvent?: EngineEventHandler; // eventos del motor (zpl_web.c: zplWebEvent)
+  cszmNet?: CszmNet; // red del motor (cszm_web.c lee Module.cszmNet)
+  cszmOnEvent?: EngineEventHandler; // eventos del motor (cszm_web.c: cszmWebEvent)
   preRun: Array<(module: XashModule) => void>;
 }
 
@@ -81,7 +81,7 @@ export async function createEngine(
   listFiles: GameFile[],
   engineVersions: Record<string, string>, // xash.js / xash.wasm -> hash del manifest (?v=: la caché HTTP se renueva)
   onLog: (szLine: string, bError: boolean) => void,
-  zplNet?: ZplNet,
+  cszmNet?: CszmNet,
   onEvent?: EngineEventHandler,
 ): Promise<XashModule> {
   const engineUrl = (szFile: string) => `/engine/${szFile}${engineVersions[szFile] ? `?v=${engineVersions[szFile]}` : ''}`;
@@ -95,13 +95,13 @@ export async function createEngine(
     locateFile: engineUrl,
     print: (szText) => onLog(szText, false),
     printErr: (szText) => onLog(szText, true),
-    zplNet,
-    zplOnEvent: onEvent,
+    cszmNet,
+    cszmOnEvent: onEvent,
     preRun: [
       (module) => {
         module.ENV.XASH3D_BASEDIR = BASE_DIR;
         module.ENV.LD_LIBRARY_PATH = BASE_DIR;
-        // SDL no debe ceder en cada swap: el motor ya cede una vez por vuelta con requestAnimationFrame (zpl_web.c)
+        // SDL no debe ceder en cada swap: el motor ya cede una vez por vuelta con requestAnimationFrame (cszm_web.c)
         module.ENV.SDL_EMSCRIPTEN_ASYNCIFY = '0';
         for (const file of listFiles) {
           const [szDir, szName] = splitPath(file.path);
@@ -123,9 +123,9 @@ export function startEngine(module: XashModule, listArgs: string[]): void {
   module.callMain(listArgs);
 }
 
-// Habilita o no el micrófono en el motor (client/sound/voice.c, parche ZPL Web)
+// Habilita o no el micrófono en el motor (client/sound/voice.c, parche cszm-web)
 export function setMicAllowed(module: XashModule, bAllowed: boolean): void {
-  module.ccall('zplVoiceSetMicAllowed', null, ['number'], [bAllowed ? 1 : 0]);
+  module.ccall('cszmVoiceSetMicAllowed', null, ['number'], [bAllowed ? 1 : 0]);
 }
 
 export interface VoiceStats {
@@ -136,16 +136,16 @@ export interface VoiceStats {
 
 // Contadores de voz del motor: paquetes enviados, muestras recibidas y si el micrófono está abierto
 export function getVoiceStats(module: XashModule): VoiceStats {
-  const getStat = (iWhich: number) => module.ccall('zplVoiceGetStat', 'number', ['number'], [iWhich]) as number;
+  const getStat = (iWhich: number) => module.ccall('cszmVoiceGetStat', 'number', ['number'], [iWhich]) as number;
   return { iSentPackets: getStat(0), iRecvSamples: getStat(1), bMicOpen: getStat(2) !== 0 };
 }
 
 // true si el jugador está jugando (no en consola, chat ni menús del juego como el de compra)
 export function isInGame(module: XashModule): boolean {
-  return module.ccall('zplWebIsInGame', 'number', [], []) === 1;
+  return module.ccall('cszmWebIsInGame', 'number', [], []) === 1;
 }
 
-// Encola un comando de consola del motor (zplExecuteCommand en zpl_web.c)
+// Encola un comando de consola del motor (cszmExecuteCommand en cszm_web.c)
 export function executeCommand(module: XashModule, szCommand: string): void {
-  module.ccall('zplExecuteCommand', null, ['string'], [szCommand]);
+  module.ccall('cszmExecuteCommand', null, ['string'], [szCommand]);
 }

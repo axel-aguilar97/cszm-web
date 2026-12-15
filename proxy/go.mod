@@ -3,11 +3,13 @@ module github.com/axel-aguilar97/cszm-web/proxy
 go 1.27
 
 require (
+	github.com/go-sql-driver/mysql v1.11.0
 	github.com/pion/ice/v4 v4.4.10
 	github.com/pion/webrtc/v4 v4.2.30
 )
 
 require (
+	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/pion/datachannel v1.6.4 // indirect
 	github.com/pion/dtls/v3 v3.1.16 // indirect
