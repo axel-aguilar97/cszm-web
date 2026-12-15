@@ -1,0 +1,6 @@
+{
+  "id": "dev",
+  "name": "Desarrollo",
+  "description": "Servidor de pruebas local: CS 1.6 con la UI de la página y los plugins base de AMXX.",
+  "maps": ["de_dust2"]
+}

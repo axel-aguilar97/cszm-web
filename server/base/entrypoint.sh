@@ -38,6 +38,31 @@ else
 	echo "Aviso: sin volumen en $szYapbStore, YaPB va a recalcular la vistable en cada arranque" >&2
 fi
 
+# Bots del mod: yapb.cfg (el que trae YaPB) se ejecuta después de server.cfg y pisa sus yb_*. Cada mod guarda solo
+# los valores que cambia en addons/yapb/conf/mod_overrides.cfg ('yb_cvar "valor"' por línea) y acá se aplican sobre
+# yapb.cfg: se reemplaza la línea de ese cvar o, si no está, se agrega al final.
+szYapbConf="$szInstall/cstrike/addons/yapb/conf"
+if [[ -f "$szYapbConf/mod_overrides.cfg" && -f "$szYapbConf/yapb.cfg" ]]; then
+	awk '
+		NR == FNR {
+			if ($1 ~ /^yb_[A-Za-z0-9_]+$/) { mapValue[$1] = $0; listOrder[++iCount] = $1 }
+			next
+		}
+		($1 in mapValue) { print mapValue[$1]; mapDone[$1] = 1; next }
+		{ print }
+		END { for (i = 1; i <= iCount; i++) if (!(listOrder[i] in mapDone)) print mapValue[listOrder[i]] }
+	' "$szYapbConf/mod_overrides.cfg" "$szYapbConf/yapb.cfg" > "$szYapbConf/yapb.cfg.tmp"
+	mv "$szYapbConf/yapb.cfg.tmp" "$szYapbConf/yapb.cfg"
+	echo "YaPB: $(grep -c '^[[:space:]]*yb_' "$szYapbConf/mod_overrides.cfg") valores del mod aplicados a yapb.cfg"
+fi
+
+# Datos de esta instancia (docker-compose.yml): nombre visible, cupo y mapa inicial. server.cfg es del mod y se
+# ejecuta en cada cambio de mapa; termina con "exec instance.cfg", así el nombre de la instancia gana siempre.
+szServerName="${ZPL_SERVER_NAME:-cszm-web}"
+szServerName="${szServerName//[\"\\;]/}" # sin comillas, barras ni ";" (romperían el cfg)
+printf '// Generado por entrypoint.sh en cada arranque\nhostname "%s"\n' "$szServerName" > "$szInstall/cstrike/instance.cfg"
+listInstance=(+maxplayers "${ZPL_MAX_PLAYERS:-32}" +map "${ZPL_START_MAP:-de_dust2}")
+
 szBinary="$szInstall/xash"
 [[ -x "$szBinary" ]] || szBinary="$(find "$szInstall" -maxdepth 1 -type f -perm -u+x -name 'xash*' | head -n1)"
 # Secreto compartido con zpl-proxy (IP real de los jugadores web); no se imprime
@@ -48,5 +73,5 @@ fi
 bProxy=$([[ ${#listExtra[@]} -gt 0 ]] && echo si || echo no)
 # rcon (también llega por el proxy desde la consola del juego); no se imprime
 listExtra+=(+rcon_password "${ZPL_RCON_PASSWORD:-}")
-echo "Iniciando $szBinary $* (IP real por proxy: $bProxy, rcon: $([[ -n ${ZPL_RCON_PASSWORD:-} ]] && echo si || echo no))"
-exec "$szBinary" -dedicated -game cstrike -port 27015 "${listExtra[@]}" "$@"
+echo "Iniciando $szBinary (mod ${ZPL_MOD:-?}, \"$szServerName\", ${listInstance[*]}) $* (IP real por proxy: $bProxy, rcon: $([[ -n ${ZPL_RCON_PASSWORD:-} ]] && echo si || echo no))"
+exec "$szBinary" -dedicated -game cstrike -port 27015 "${listExtra[@]}" "${listInstance[@]}" "$@"

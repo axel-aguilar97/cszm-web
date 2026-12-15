@@ -247,6 +247,47 @@ hacerlo todo junto, con la migración de `localStorage` en la página.
   `zpl-web_yapb-train` y `zpl-wasm-build`. Fuera del repositorio: el nombre del repo en GitHub y la carpeta local.
 - Visto al probar: mientras se juega, la pestaña dice "Counter-Strike" (lo pone el motor con el nombre del juego).
 
+## Ronda 2 — repositorio por mods, hecha (15/12/2026)
+
+Decidido: el mod de pruebas se llama `dev` y la demo de la UI queda fuera de su `plugins.ini`.
+
+| Antes | Ahora |
+|---|---|
+| `server/xashds/Dockerfile`, `entrypoint.sh` | `server/base/Dockerfile`, `server/base/entrypoint.sh` |
+| `server/overlay/cstrike/liblist.gam`, `addons/metamod/plugins.ini` | `server/base/overlay/...` (iguales para todos los mods) |
+| `server/overlay/cstrike/server.cfg`, `mapcycle.txt`, `addons/amxmodx/configs/` | `mods/dev/overlay/cstrike/...` |
+| `plugins/*.sma`, `plugins/include/` | `plugins/common/*.sma`, `plugins/common/include/` |
+| — | `mods/dev/mod.json`, `mods/dev/plugins/`, `mods/dev/content/` (vacías por ahora) |
+
+**Imágenes** (un solo `server/base/Dockerfile`):
+- target `base`: motor + ReGameDLL + Metamod + AMXX + ReAPI + YaPB + plugins comunes compilados. Los `.inc` de
+  `plugins/common/include` se copian a `scripting/include` de AMXX: un mod los usa con `#include <zpl_web_ui>`.
+- target `mod` con `--build-arg MOD=<id>`: base + `mods/<id>/overlay` + `mods/<id>/content` + los `.sma` de
+  `mods/<id>/plugins` compilados (con `mods/<id>/plugins/include` para includes propios). Deja `ZPL_MOD=<id>`.
+- Las capas de la base se reutilizan entre mods: construir `mod-dev` con la base en caché tarda segundos.
+- Probado con un mod temporal `_prueba` con un plugin que incluye `zpl_web_ui`: compiló y quedó en `plugins/`.
+
+**Instancia** (`server/docker-compose.yml`):
+- Servicio `dev-1`, imagen `cszm-web/mod-dev:dev`. El proxy apunta a `dev-1:27015`.
+- `ZPL_SERVER_NAME`, `ZPL_MAX_PLAYERS`, `ZPL_START_MAP` en vez del `command`. `entrypoint.sh` escribe
+  `cstrike/instance.cfg` con el `hostname` y `server.cfg` del mod termina con `exec instance.cfg`, así el nombre de la
+  instancia gana aunque el mod defina otro.
+- Volumen de YaPB por servidor: `yapb-dev-1` (copiado del anterior; YaPB cargó la vistable sin recalcular).
+- Borrados: la imagen `cszm-web/xashds:dev` y el volumen `cszm-web_yapb-train`.
+
+**Probado:** el servidor arranca con `mod dev`, carga `zpl_web_compat` (la demo está compilada pero no cargada), entrar
+como invitado (`GUEST_1`) por el proxy, MOTD con "CSZM-WEB - DEV", sin errores en la consola.
+
+**Arreglo: bots por mod.** Entraban 9 bots aunque `server.cfg` decía `yb_quota 0` (ya pasaba antes de esta ronda):
+el `yapb.cfg` que trae YaPB pone `yb_quota "9"` y se ejecuta después de `server.cfg`.
+- Cada mod guarda solo los valores de YaPB que cambia en `mods/<id>/overlay/cstrike/addons/yapb/conf/mod_overrides.cfg`
+  (`yb_cvar "valor"`, uno por línea). `entrypoint.sh` los aplica sobre `yapb.cfg` en cada arranque: reemplaza la línea
+  de ese cvar o la agrega al final. Así no se copia el `yapb.cfg` entero al repo y una versión nueva de YaPB trae sus
+  valores de fábrica para todo lo demás.
+- `mods/dev`: `yb_quota "0"`; se sacó `yb_quota` de su `server.cfg`.
+- Probado: el log dice "YaPB: 1 valores del mod aplicados a yapb.cfg", `yapb.cfg` queda con `yb_quota "0"` y no entra
+  ningún bot.
+
 ## 11. Preguntas abiertas
 
 - ¿Renombrar también los prefijos internos (`ZPL_`, `zplWeb`, `zpl-*`) o dejarlos?

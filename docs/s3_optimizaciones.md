@@ -41,7 +41,7 @@ Hecho el 15/12/2026. Análisis de todo el proyecto (página, cliente, motor, bui
 - YaPB guarda en `addons/yapb/data/train` la vistable, la matriz de distancias y la experiencia de cada mapa. `entrypoint.sh` rearma `cstrike/` en cada arranque y eso se perdía.
 - Ahora `data/train` es un enlace a `/var/lib/zpl/yapb-train`, un volumen de Docker (`yapb-train` en `docker-compose.yml`). La primera vez se copia lo que trae YaPB sin pisar nada.
 - **Probado:** con `docker compose up --force-recreate` no aparece ningún "Rebuilding vistable".
-- Para empezar de cero: `docker volume rm cszm-web_yapb-train` (con el servidor parado).
+- Para empezar de cero: `docker volume rm cszm-web_yapb-dev-1` (con el servidor parado).
 
 ## 5. Motor con `MAIN_MODULE=2`
 

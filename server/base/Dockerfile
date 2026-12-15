@@ -1,6 +1,11 @@
 # Servidor dedicado xashds (32 bits, porque AMXX solo existe en x86)
 # + ReGameDLL + Metamod-FWGS + AMXX + ReAPI + YaPB.
 # Contexto de build: raíz del repo (docker compose lo configura).
+#
+# Dos imágenes desde este archivo:
+#   target "base": motor + addons + plugins comunes (plugins/common). Igual para todos los mods.
+#   target "mod" (build arg MOD=<id>): base + mods/<id> (plugins, configs y recursos del mod).
+# Docker reutiliza las capas de la base entre mods: construir otro mod solo agrega su parte.
 
 ########## 1) Compilar xashds desde el mismo commit del motor ##########
 FROM i386/debian:trixie-slim AS engine
@@ -30,26 +35,27 @@ RUN unzip -q /vendor/regamedll-bin-*.zip -d /tmp/regamedll \
 	&& unzip -qo /vendor/reapi-bin-*.zip -d . \
 	&& tar xJf /vendor/yapb-*-linux.tar.xz
 
-# Compilar los plugins propios con el amxxpc de esta misma versión de AMXX
-COPY plugins/ /stage/plugins/
-RUN cd addons/amxmodx/scripting \
-	&& for szSma in /stage/plugins/*.sma; do \
+# Plugins comunes: sus includes quedan junto a los de AMXX para que los mods los usen con #include
+COPY plugins/common/ /stage/common/
+RUN cp /stage/common/include/*.inc addons/amxmodx/scripting/include/ \
+	&& cd addons/amxmodx/scripting \
+	&& for szSma in /stage/common/*.sma; do \
 		szOut="../plugins/$(basename "${szSma%.sma}").amxx"; \
 		rm -f "$szOut"; \
-		./amxxpc "$szSma" -i"/stage/plugins/include" -o"$szOut"; \
+		./amxxpc "$szSma" -o"$szOut"; \
 		[ -s "$szOut" ] || { echo "ERROR: no compilo $szSma"; exit 1; }; \
 	done
 
-########## 3) Imagen final ##########
-FROM i386/debian:trixie-slim
+########## 3) Imagen base (sin mod) ##########
+FROM i386/debian:trixie-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends \
 		libstdc++6 ca-certificates \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& useradd -m -u 1000 xash
 COPY --from=engine /out/ /opt/xashds/
 COPY --from=addons /stage/cstrike/ /opt/zpl/overlay/cstrike/
-COPY server/overlay/ /opt/zpl/overlay/
-COPY server/xashds/entrypoint.sh /entrypoint.sh
+COPY server/base/overlay/ /opt/zpl/overlay/
+COPY server/base/entrypoint.sh /entrypoint.sh
 # /var/lib/zpl/yapb-train: volumen con lo que YaPB calcula de cada mapa (ver entrypoint.sh)
 RUN chmod +x /entrypoint.sh && mkdir -p /var/lib/zpl/yapb-train \
 	&& chown -R xash:xash /opt/xashds /opt/zpl /var/lib/zpl
@@ -57,4 +63,24 @@ USER xash
 WORKDIR /opt/xashds
 EXPOSE 27015/udp
 ENTRYPOINT ["/entrypoint.sh"]
-CMD ["+maxplayers", "32", "+map", "de_dust2"]
+
+########## 4) Mod: base + mods/<MOD> ##########
+FROM base AS mod
+ARG MOD
+# Configs (plugins.ini, server.cfg, mapcycle...) y recursos propios del mod, encima de la base
+COPY --chown=xash:xash mods/${MOD}/overlay/ /opt/zpl/overlay/
+COPY --chown=xash:xash mods/${MOD}/content/ /opt/zpl/overlay/
+# Plugins propios del mod, compilados con el mismo amxxpc (un error acá rompe solo este mod)
+COPY --chown=xash:xash mods/${MOD}/plugins/ /tmp/mod-plugins/
+RUN test -n "${MOD}" || { echo "ERROR: falta el build arg MOD"; exit 1; } \
+	&& cd /opt/zpl/overlay/cstrike/addons/amxmodx/scripting \
+	&& for szSma in /tmp/mod-plugins/*.sma; do \
+		[ -e "$szSma" ] || continue; \
+		szOut="../plugins/$(basename "${szSma%.sma}").amxx"; \
+		rm -f "$szOut"; \
+		./amxxpc "$szSma" -i/tmp/mod-plugins/include -o"$szOut"; \
+		[ -s "$szOut" ] || { echo "ERROR: no compilo $szSma"; exit 1; }; \
+	done \
+	&& rm -rf /tmp/mod-plugins \
+	&& find /opt/zpl/overlay -name .gitkeep -delete
+ENV ZPL_MOD=${MOD}

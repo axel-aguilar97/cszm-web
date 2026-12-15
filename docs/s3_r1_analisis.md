@@ -458,13 +458,13 @@ Canal del servidor a la página: un plugin de AMXX abre modales por plantilla y 
 3. El cliente (`zpl_web_ui.cpp`, `__MsgFunc_ZplUi`) los junta (hasta 16 KB), valida el tipo (`a-z0-9._-`, hasta 32 caracteres) y lo manda a la página como `srv.<tipo>`. Así el servidor no puede hacerse pasar por eventos del cliente como `hud` o `menu.open`.
 4. Los CS 1.6 normales ignoran el mensaje.
 
-**AMXX: `plugins/include/zpl_web_ui.inc`** (stocks; sin módulo):
+**AMXX: `plugins/common/include/zpl_web_ui.inc`** (stocks; sin módulo):
 - `zplUiPrecache()`, `zplUiSend(id, tipo, json)` (id 0 = todos; no manda a bots).
 - `zplUiOpenModal(id, plantilla, jsonDatos)`, `zplUiOpenInfo(id, título, texto)`, `zplUiCloseModal(id)`.
 - `zplUiHudSet(id, widget, texto, pos, color)`, `zplUiHudRemove(id, widget)`, `zplUiHudClear(id)`.
 - `zplUiJsonString()`: escapa comillas, barras y saltos de línea (en AMXX el escape es `^`).
 
-**Plugin de demostración: `plugins/zpl_web_ui_demo.sma`** (en `plugins.ini`; **sacarlo en producción**).
+**Plugin de demostración: `plugins/common/zpl_web_ui_demo.sma`** (compilado en la imagen base pero fuera del `plugins.ini` de `mods/dev`: para probar, agregar `zpl_web_ui_demo.amxx`).
 - Widgets "Nivel N" y una ayuda al entrar.
 - `/webui` abre un menú con: texto largo, ranking, mi cuenta, subir de nivel, mostrar u ocultar widgets y un comando no permitido.
 

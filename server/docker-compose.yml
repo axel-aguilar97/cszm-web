@@ -3,15 +3,21 @@
 name: cszm-web
 
 services:
-  xashds:
+  # Un servicio por servidor: imagen de su mod (server/base/Dockerfile, target "mod") + datos de la instancia.
+  dev-1:
     build:
       context: ..
-      dockerfile: server/xashds/Dockerfile
-    image: cszm-web/xashds:dev
+      dockerfile: server/base/Dockerfile
+      target: mod
+      args:
+        MOD: dev   # mods/dev
+    image: cszm-web/mod-dev:dev
     platform: linux/386
     restart: unless-stopped
-    command: ["+maxplayers", "32", "+map", "de_dust2"]
     environment:
+      ZPL_SERVER_NAME: "cszm-web - DEV"   # nombre visible (hostname)
+      ZPL_MAX_PLAYERS: "32"
+      ZPL_START_MAP: "de_dust2"
       # Secreto proxy <-> servidor para la IP real. Valor de desarrollo: en producción definir
       # ZPL_PROXY_SECRET en server/.env (ignorado por git) con un valor aleatorio largo.
       ZPL_PROXY_SECRET: "${ZPL_PROXY_SECRET:-dev-local-only}"
@@ -20,8 +26,8 @@ services:
       # Recursos de Valve: solo lectura, nunca dentro de la imagen
       - ../assets/valve:/game/valve:ro
       - ../assets/cstrike:/game/cstrike:ro
-      # Vistable y experiencia de YaPB por mapa: sobreviven a reinicios y a reconstruir la imagen
-      - yapb-train:/var/lib/zpl/yapb-train
+      # Vistable y experiencia de YaPB por mapa, una por servidor: sobreviven a reinicios y a reconstruir la imagen
+      - yapb-dev-1:/var/lib/zpl/yapb-train
     networks: [gamenet]
     # Sin "ports": el 27015/udp NO se publica. Solo el proxy lo alcanza por la red interna.
     # Para depurar con un cliente nativo, descomentar temporalmente:
@@ -32,9 +38,9 @@ services:
       context: ../proxy
     image: cszm-web/proxy:dev
     restart: unless-stopped
-    depends_on: [xashds]
+    depends_on: [dev-1]
     environment:
-      ZPL_GAME_SERVER: "xashds:27015"
+      ZPL_GAME_SERVER: "dev-1:27015"
       ZPL_ICE_PORT: "8443"
       ZPL_PUBLIC_IP: "127.0.0.1"   # desarrollo local; en producción, la IP pública del host
       # Login (proxy/auth.go). En producción, en server/.env: ZPL_AUTH_SECRET largo y aleatorio,
@@ -55,4 +61,4 @@ networks:
   gamenet: {}
 
 volumes:
-  yapb-train: {}
+  yapb-dev-1: {}
