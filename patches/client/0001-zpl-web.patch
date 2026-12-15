@@ -1245,7 +1245,7 @@ index 12be7d2..3c220c5 100644
  
  	//gViewPort->UpdateSpectatorPanel();
 diff --git a/cl_dll/menu.cpp b/cl_dll/menu.cpp
-index 6775e27..502fb38 100644
+index 6775e27..4d9340d 100644
 --- a/cl_dll/menu.cpp
 +++ b/cl_dll/menu.cpp
 @@ -26,6 +26,7 @@
@@ -1256,7 +1256,21 @@ index 6775e27..502fb38 100644
  
  //#include "vgui_TeamFortressViewport.h"
  
-@@ -240,6 +241,10 @@ int CHudMenu::MsgFunc_BuyClose(const char *pszName, int iSize, void *pbuf)
+@@ -54,7 +55,13 @@ int CHudMenu :: Init( void )
+ 	HOOK_COMMAND( gHUD.m_Menu, "client_buy_close", OldStyleMenuClose );
+ 	HOOK_COMMAND( gHUD.m_Menu, "showvguimenu", ShowVGUIMenu );
+ 
++#if defined( __EMSCRIPTEN__ )
++	// ZPL Web: en 1 la radio (Z/X/C) y los menús de texto se reemplazan por menús táctiles (touch/*.cfg)
++	// que en la PC no se ven: el menú de radio no aparecía. Sin pantalla táctil, el menú de texto de siempre.
++	_extended_menus = CVAR_CREATE("_extended_menus", "0", FCVAR_ARCHIVE);
++#else
+ 	_extended_menus = CVAR_CREATE("_extended_menus", "1", FCVAR_ARCHIVE);
++#endif
+ 
+ 	InitHUDData();
+ 
+@@ -240,6 +247,10 @@ int CHudMenu::MsgFunc_BuyClose(const char *pszName, int iSize, void *pbuf)
  {
  	Touch_CloseMenu();
  
@@ -1267,7 +1281,7 @@ index 6775e27..502fb38 100644
  	if (g_pMenu)
  		g_pMenu->HideVGUIMenu();
  
-@@ -277,6 +282,17 @@ void CHudMenu::ShowVGUIMenu( int menuType )
+@@ -277,6 +288,17 @@ void CHudMenu::ShowVGUIMenu( int menuType )
  	int team = g_PlayerExtraInfo[gHUD.m_Scoreboard.m_iPlayerNum].teamnumber;
  	int haveCancel = team != TEAM_UNASSIGNED ? 1 : 0;
  

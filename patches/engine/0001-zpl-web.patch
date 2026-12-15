@@ -470,6 +470,143 @@ index 06fd730b..2059bf4d 100644
  	if( NET_IsSocketError(( net_socket = socket( pfamily, SOCK_DGRAM, IPPROTO_UDP ))))
  	{
  		int err = WSAGetLastError();
+diff --git a/engine/platform/emscripten/zpl_main_exports.txt b/engine/platform/emscripten/zpl_main_exports.txt
+new file mode 100644
+index 00000000..f2076a21
+--- /dev/null
++++ b/engine/platform/emscripten/zpl_main_exports.txt
+@@ -0,0 +1,131 @@
++__ZNSt11logic_errorC2EPKc
++__ZNSt12length_errorD1Ev
++__ZNSt20bad_array_new_lengthC1Ev
++__ZNSt20bad_array_new_lengthD1Ev
++__ZSt7nothrow
++__ZTISt12length_error
++__ZTISt20bad_array_new_length
++__ZTVN10__cxxabiv117__class_type_infoE
++__ZTVN10__cxxabiv120__si_class_type_infoE
++__ZTVN10__cxxabiv121__vmi_class_type_infoE
++__ZTVSt12length_error
++__ZdaPv
++__ZdlPv
++__ZdlPvm
++__Znam
++__ZnamRKSt9nothrow_t
++__Znwm
++__ZnwmRKSt9nothrow_t
++___assert_fail
++___cxa_allocate_exception
++___cxa_atexit
++___cxa_guard_acquire
++___cxa_guard_release
++___cxa_pure_virtual
++___cxa_throw
++___errno_location
++___small_sprintf
++___stack_pointer
++_abort
++_acosf
++_atan2f
++_atanf
++_atof
++_atoi
++_calloc
++_chdir
++_close
++_closedir
++_cos
++_cosf
++_ctime
++_dlclose
++_dlerror
++_dlopen
++_dlsym
++_dup
++_exit
++_exp2f
++_fclose
++_fmodf
++_fopen
++_fputs
++_fread
++_free
++_fseek
++_fsync
++_ftell
++_fwrite
++_getcwd
++_getenv
++_iprintf
++_isalnum
++_isalpha
++_isspace
++_iswspace
++_localtime
++_lseek
++_main
++_malloc
++_mkdir
++_open
++_opendir
++_pow
++_powf
++_putchar
++_puts
++_qsort
++_rand
++_read
++_readdir
++_realloc
++_remove
++_rename
++_round
++_roundf
++_sin
++_sinf
++_siprintf
++_snprintf
++_srand
++_sscanf
++_stat
++_stderr
++_strcasecmp
++_strcasestr
++_strcat
++_strchr
++_strchrnul
++_strcmp
++_strcpy
++_strdup
++_strerror
++_strftime
++_strlcat
++_strlcpy
++_strlen
++_strncasecmp
++_strncat
++_strncmp
++_strncpy
++_strpbrk
++_strrchr
++_strstr
++_strtod
++_strtok
++_strtol
++_strtoul
++_tan
++_tanf
++_time
++_tolower
++_toupper
++_vfprintf
++_vprintf
++_vsnprintf
++_wmemchr
++_write
++_zplExecuteCommand
++_zplVoiceGetStat
++_zplVoiceSetMicAllowed
++_zplWebIsInGame
 diff --git a/engine/platform/emscripten/zpl_web.c b/engine/platform/emscripten/zpl_web.c
 new file mode 100644
 index 00000000..f212a451
@@ -1499,10 +1636,10 @@ index 00000000..d6a43ae9
 +
 +#endif // SV_ZPLWEB_H
 diff --git a/engine/wscript b/engine/wscript
-index f64dd37e..5b2ca5a2 100644
+index f64dd37e..c3d42613 100644
 --- a/engine/wscript
 +++ b/engine/wscript
-@@ -338,10 +338,15 @@ def build(bld):
+@@ -338,10 +338,17 @@ def build(bld):
  
  			linkflags += ['-sASYNCIFY=1']
  
@@ -1513,8 +1650,10 @@ index f64dd37e..5b2ca5a2 100644
 +			# ZPL Web: optimizar también en el enlazado (wasm-opt, incluido el código que agrega ASYNCIFY)
 +			linkflags += ['-O3']
 +
-+			# ZPL Web: main module que exporta todo para los side modules (filesystem, ref, client, menu)
-+			linkflags += ['-sMAIN_MODULE=1', '-sMODULARIZE=1', '-sEXPORT_NAME=Xash3D', '-sINVOKE_RUN=0',
++			# ZPL Web: main module que exporta solo lo que piden los side modules (filesystem, ref, client, menu)
++			# y la página. La lista la arma tools/main_exports.py (MAIN_MODULE=1 exportaba toda la libc).
++			szExports = bld.path.find_node('platform/emscripten/zpl_main_exports.txt').abspath()
++			linkflags += ['-sMAIN_MODULE=2', '-sEXPORTED_FUNCTIONS=@%s' % szExports, '-sMODULARIZE=1', '-sEXPORT_NAME=Xash3D', '-sINVOKE_RUN=0',
 +				'-sFORCE_FILESYSTEM=1', '-lidbfs.js', '-sENVIRONMENT=web',
 +				'-sMIN_WEBGL_VERSION=2', '-sMAX_WEBGL_VERSION=2', '-sFULL_ES3=1',
 +				'-sEXPORTED_RUNTIME_METHODS=["callMain","ccall","cwrap","FS","ENV","addFunction","UTF8ToString","HEAPU8"]',

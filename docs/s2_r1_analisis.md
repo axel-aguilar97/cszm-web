@@ -110,7 +110,7 @@ Fuentes de la búsqueda:
 
 | Issue | Qué pasa | Por qué importa en ZPL |
 |---|---|---|
-| [cs16-client #87](https://github.com/FWGS/cs16-client/issues/87) | Los menús de radio Z/X/C funcionan pero no se dibujan | Probar; si se confirma, `numericalmenu` |
+| [cs16-client #87](https://github.com/FWGS/cs16-client/issues/87) | Los menús de radio Z/X/C funcionan pero no se dibujan | **Confirmado y corregido** (`_extended_menus 0` en web, ver `s3_optimizaciones.md`) |
 | [cs16-client #201](https://github.com/FWGS/cs16-client/issues/201) | MOTD con URL se ve como texto | ZPL usa MOTD para ayuda: conviene que la página muestre los MOTD |
 | [cs16-client #341](https://github.com/FWGS/cs16-client/issues/341) | Espectadores invisibles en la tabla | Afecta la tabla de puntos |
 | [xash3d-fwgs #2838](https://github.com/FWGS/xash3d-fwgs/issues/2838) | FPS trabado a 90 al cambiar vistas tras morir | Común en ZP (muertes frecuentes) |

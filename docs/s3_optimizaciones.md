@@ -43,13 +43,39 @@ Hecho el 15/12/2026. Análisis de todo el proyecto (página, cliente, motor, bui
 - **Probado:** con `docker compose up --force-recreate` no aparece ningún "Rebuilding vistable".
 - Para empezar de cero: `docker volume rm zpl-web_yapb-train` (con el servidor parado).
 
+## 5. Motor con `MAIN_MODULE=2`
+
+- **Antes:** `-sMAIN_MODULE=1` exportaba toda la librería de C (y de C++) por si algún side module la necesitaba.
+- **Ahora:** `-sMAIN_MODULE=2` con `-sEXPORTED_FUNCTIONS=@engine/platform/emscripten/zpl_main_exports.txt` (en el parche del motor): solo lo que importan los side modules (131 símbolos) y lo que llama la página.
+- **Resultado:** `xash.wasm` 5,9 → 4,0 MB y `xash.js` 575 → 319 KB.
+- **La lista la arma `tools/main_exports.py`** leyendo los imports de los `.so` de `dist/engine`:
+  - `python tools/main_exports.py write`: la rehace (después hay que recompilar el motor).
+  - `python tools/main_exports.py check`: avisa si a algún side module le falta un símbolo. Correrlo después de recompilar el cliente: si falta algo, el `.so` no carga ("failed to instantiate wasm") y el juego queda en "Entrando al servidor…".
+  - `__stack_pointer` va en la lista: lo comparten todos los side modules y con `MAIN_MODULE=2` Emscripten no lo exporta solo (`-Wl,--export` no alcanza: el optimizador lo saca).
+- **Rendimiento:** sin diferencia medible. Con el panel de pruebas el tiempo de trabajo por cuadro dio 1,5–3,1 ms con el build anterior y 1,9–2,8 ms con el nuevo, alternando los dos; la variación es de la escena.
+
+## 6. Errores que afectan el juego
+
+| Qué | Estado |
+|---|---|
+| **Menús de radio (Z/X/C) no se veían** ([cs16-client #87](https://github.com/FWGS/cs16-client/issues/87)): la variable `_extended_menus` (1 por defecto) los reemplazaba por menús táctiles (`exec touch/radioa.cfg`) | Corregido: en web vale 0 por defecto (`cl_dll/menu.cpp`). Probado: Z muestra el menú y "1" manda "Cover Me!" |
+| Chat superpuesto con `client_print_color` ([xash3d-fwgs #2771](https://github.com/FWGS/xash3d-fwgs/issues/2771)) y espectadores fuera de la tabla ([cs16-client #341](https://github.com/FWGS/cs16-client/issues/341)) | Ya no aplican: chat y tabla los dibuja la página |
+| Líneas de chat arriba a la izquierda | Solo con `?dev` (notificaciones de la consola del motor); sin `?dev` no aparecen |
+| `Error: Decal has invalid texture!` en el log | Ya aparecía antes; sin efecto visible |
+| FPS trabado a 90 al cambiar de vista tras morir ([xash3d-fwgs #2838](https://github.com/FWGS/xash3d-fwgs/issues/2838)) | Sin verificar: el panel de pruebas dibuja ~1,5 cuadros/s y no permite medir FPS reales |
+
+## 7. Rendimiento medido
+
+- **Servidor (xashds):** ~20% de un núcleo con 14 bots y un jugador; 254 MB de RAM. **Proxy:** ~4% y 10 MB.
+- **Navegador:** 1,5–3 ms de trabajo por cuadro (motor + cliente) en esta PC; sin paquetes perdidos (`zpl.stats()`).
+- **Audio:** SDL usa un búfer de 1024 muestras (23 ms) en el hilo principal y el motor mezcla por adelantado: solo se cortaría con cuadros de más de ~100 ms. Pasarlo a `AudioWorklet` queda para cuando se pruebe una PC modesta.
+
 ## Pendiente (sugerido, en orden)
 
 | Qué | Por qué |
 |---|---|
-| `MAIN_MODULE=2` en el motor | `MAIN_MODULE=1` exporta toda la librería de C; `xash.wasm` (5,9 MB) puede bajar bastante |
 | Servidor de archivos de producción | brotli para `.wasm`/`.js` y caché permanente para lo que lleva `?v=` |
 | ASYNCIFY → JSPI | código más chico y rápido; ver antes qué navegadores lo soportan |
 | Ajustes menores de la página | binds leídos de localStorage en cada tecla, `teamTone` repetida, barra de progreso animando `width` |
 | Carga diferida de recursos | cambio grande; después de lo anterior |
-| Pruebas en Edge, Firefox, PC modesta y notebook de 60 Hz | siguen pendientes |
+| Pruebas en Edge, Firefox, PC modesta y notebook de 60 Hz | siguen pendientes; ahí también se mide #2838 (FPS al morir) y el audio |
