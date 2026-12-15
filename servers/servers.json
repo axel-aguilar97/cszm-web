@@ -1,0 +1,20 @@
+{
+  "servers": [
+    {
+      "id": "dev-1",
+      "name": "cszm-web - DEV",
+      "mod": "dev",
+      "maxPlayers": 32,
+      "map": "de_dust2",
+      "visible": true
+    },
+    {
+      "id": "dev-2",
+      "name": "cszm-web - DEV 2",
+      "mod": "dev",
+      "maxPlayers": 16,
+      "map": "de_dust2",
+      "visible": true
+    }
+  ]
+}

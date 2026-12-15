@@ -1,22 +1,22 @@
 // zpl-proxy: puente WebRTC DataChannel <-> UDP para ZPL Web.
 //
 // Cada navegador abre un PeerConnection con un DataChannel no confiable ("game").
-// El proxy abre un socket UDP propio por jugador hacia xashds y copia paquetes en ambos sentidos.
+// El proxy abre un socket UDP propio por jugador hacia el servidor elegido y copia paquetes en ambos sentidos.
+// Puede haber varios servidores (servers.go): la página elige uno en el inicio.
 //
-// Señalización (sin trickle): POST /rtc  {"sdp": "...", "type": "offer"}  ->  {"sdp": "...", "type": "answer"}
+// Señalización (sin trickle): POST /rtc  {"sdp": "...", "type": "offer", "server": "<id>"}  ->  {"sdp": "...", "type": "answer"}
 // El login (ver auth.go) es opcional: con cookie de sesión se juega con la cuenta (una sesión de juego por
 // cuenta); sin ella, como invitado (con tope de sesiones por IP).
 //
 // Variables de entorno:
 //
-//	ZPL_GAME_SERVER   destino UDP (default "xashds:27015")
 //	ZPL_HTTP_ADDR     escucha HTTP de señalización (default ":8080")
 //	ZPL_ICE_PORT      puerto UDP único para todo el tráfico WebRTC (default 8443)
 //	ZPL_PUBLIC_IP     IP que se anuncia a los navegadores (default "127.0.0.1", desarrollo local)
 //	ZPL_MAX_SESSIONS  límite de jugadores simultáneos (default 64)
 //	ZPL_MAX_GUESTS_PER_IP  partidas de invitado a la vez desde una misma IP (default 4)
 //	ZPL_PROXY_SECRET  secreto compartido con xashds (sv_zpl_proxy_secret) para informar IP real y cuenta
-//	(login: ver auth.go)
+//	(servidores: ver servers.go; login: ver auth.go)
 package main
 
 import (
@@ -49,7 +49,6 @@ const (
 var g_bufOutOfBand = []byte{0xff, 0xff, 0xff, 0xff}
 
 var (
-	g_szGameServer  string
 	g_szProxySecret string
 	g_iMaxSessions  int64
 	g_iSessionCount atomic.Int64
@@ -72,8 +71,9 @@ type accountSession struct {
 }
 
 type signalMessage struct {
-	Sdp  string `json:"sdp"`
-	Type string `json:"type"`
+	Sdp    string `json:"sdp"`
+	Type   string `json:"type"`
+	Server string `json:"server,omitempty"` // id del servidor (solo en la oferta)
 }
 
 func getEnv(szKey, szDefault string) string {
@@ -84,7 +84,6 @@ func getEnv(szKey, szDefault string) string {
 }
 
 func main() {
-	g_szGameServer = getEnv("ZPL_GAME_SERVER", "xashds:27015")
 	g_szProxySecret = os.Getenv("ZPL_PROXY_SECRET")
 	szHttpAddr := getEnv("ZPL_HTTP_ADDR", ":8080")
 	szPublicIp := getEnv("ZPL_PUBLIC_IP", "127.0.0.1")
@@ -103,6 +102,10 @@ func main() {
 		log.Fatalf("ZPL_MAX_GUESTS_PER_IP inválido")
 	}
 
+	if err := loadServers(); err != nil {
+		log.Fatalf("servidores: %v", err)
+	}
+
 	g_api, err = createApi(iIcePort, szPublicIp)
 	if err != nil {
 		log.Fatalf("no se pudo crear la API WebRTC: %v", err)
@@ -118,12 +121,15 @@ func main() {
 	}
 	mux.HandleFunc("POST /rtc", handleSignal)
 	registerAuthRoutes(mux)
+	registerServerRoutes(mux)
 	registerApiRoutes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("ok"))
 	})
 
-	log.Printf("zpl-proxy: http %s | ice udp %d (anuncia %s) | destino %s", szHttpAddr, iIcePort, szPublicIp, g_szGameServer)
+	log.Printf("zpl-proxy: http %s | ice udp %d (anuncia %s) | %d servidores", szHttpAddr, iIcePort, szPublicIp, len(g_listServers))
+	logServers()
+	startStatusPolling()
 	server := &http.Server{Addr: szHttpAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(server.ListenAndServe())
 }
@@ -156,6 +162,11 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "oferta inválida", http.StatusBadRequest)
 		return
 	}
+	server := findServer(offer.Server)
+	if server == nil {
+		http.Error(w, "ese servidor no existe", http.StatusNotFound)
+		return
+	}
 	// El login es opcional: con sesión el jugador entra con su cuenta (authid DISCORD_<id>),
 	// sin sesión entra como invitado (xashds le da GUEST_<n> y solo se lo puede banear por IP)
 	szAccount := ""
@@ -181,7 +192,7 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// createSession libera el cupo y el lugar de invitado si falla (ver closeSession)
-	szAnswer, err := createSession(offer.Sdp, r.RemoteAddr, szHttpIp, szAccount)
+	szAnswer, err := createSession(server, offer.Sdp, r.RemoteAddr, szHttpIp, szAccount)
 	if err != nil {
 		log.Printf("[%s] error de sesión: %v", r.RemoteAddr, err)
 		http.Error(w, "no se pudo crear la sesión", http.StatusInternalServerError)
@@ -194,7 +205,7 @@ func handleSignal(w http.ResponseWriter, r *http.Request) {
 
 // Se encarga del cupo (g_iSessionCount) y del lugar de invitado ya tomados: los libera una sola vez al cerrarse,
 // también si falla la negociación. pc.Close() dispara OnConnectionStateChange(Closed): todo pasa por closeSession.
-func createSession(szOfferSdp, szRemote, szHttpIp, szAccount string) (string, error) {
+func createSession(server *gameServer, szOfferSdp, szRemote, szHttpIp, szAccount string) (string, error) {
 	releaseSlot := func() {
 		g_iSessionCount.Add(-1)
 		if szAccount == "" {
@@ -252,9 +263,9 @@ func createSession(szOfferSdp, szRemote, szHttpIp, szAccount string) (string, er
 			return
 		}
 		dc.OnOpen(func() {
-			conn, err := dialGameServer()
+			conn, err := dialGameServer(server.szAddress)
 			if err != nil {
-				log.Printf("[%s] no se pudo abrir UDP a %s: %v", szRemote, g_szGameServer, err)
+				log.Printf("[%s] no se pudo abrir UDP a %s: %v", szRemote, server.Id, err)
 				closeSession("udp")
 				return
 			}
@@ -270,7 +281,7 @@ func createSession(szOfferSdp, szRemote, szHttpIp, szAccount string) (string, er
 				conn.Write(bufRealIp)
 			}
 			udpMutex.Unlock()
-			log.Printf("[%s] canal abierto -> %s via %s, ip real %s, cuenta %q (activas: %d)", szRemote, g_szGameServer, conn.LocalAddr(), szRealIp, szAccount, g_iSessionCount.Load())
+			log.Printf("[%s] canal abierto -> %s via %s, ip real %s, cuenta %q (activas: %d)", szRemote, server.Id, conn.LocalAddr(), szRealIp, szAccount, g_iSessionCount.Load())
 			go pumpUdpToChannel(conn, dc, func() { closeSession("udp inactivo") })
 		})
 		dc.OnMessage(func(msg webrtc.DataChannelMessage) {
@@ -327,8 +338,8 @@ func createSession(szOfferSdp, szRemote, szHttpIp, szAccount string) (string, er
 	return pc.LocalDescription().SDP, nil
 }
 
-func dialGameServer() (*net.UDPConn, error) {
-	addr, err := net.ResolveUDPAddr("udp4", g_szGameServer)
+func dialGameServer(szAddress string) (*net.UDPConn, error) {
+	addr, err := net.ResolveUDPAddr("udp4", szAddress)
 	if err != nil {
 		return nil, err
 	}

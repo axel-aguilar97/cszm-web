@@ -17,7 +17,8 @@ export interface GameChannel {
 const MAX_QUEUE = 1024; // paquetes en espera antes de descartar (UDP también descarta)
 const MAX_BUFFERED_BYTES = 256 * 1024; // si el canal se atrasa, descartar en vez de acumular latencia
 
-export async function openGameChannel(szSignalUrl: string, onLog?: (szLine: string) => void): Promise<GameChannel> {
+// szServerId: servidor elegido en el inicio (el proxy lo busca en servers/servers.json)
+export async function openGameChannel(szSignalUrl: string, szServerId: string, onLog?: (szLine: string) => void): Promise<GameChannel> {
   const pc = new RTCPeerConnection();
   const channel = pc.createDataChannel('game', { ordered: false, maxRetransmits: 0 });
   channel.binaryType = 'arraybuffer';
@@ -64,7 +65,7 @@ export async function openGameChannel(szSignalUrl: string, onLog?: (szLine: stri
   const response = await fetch(szSignalUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ sdp: pc.localDescription!.sdp, type: 'offer' }), // la sesión va en la cookie
+    body: JSON.stringify({ sdp: pc.localDescription!.sdp, type: 'offer', server: szServerId }), // la sesión va en la cookie
   });
   if (!response.ok) {
     pc.close();

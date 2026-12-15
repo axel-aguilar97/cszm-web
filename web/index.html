@@ -34,6 +34,14 @@
   <main id="home" class="screen">
     <h1>Counter-Strike-Zombies: Web</h1>
     <p class="tagline">Jugá desde el navegador, sin descargar nada.</p>
+    <section class="server-picker" aria-labelledby="server-title">
+      <div class="server-head">
+        <p id="server-title" class="server-title">Elegí un servidor</p>
+        <button id="invite" class="link" type="button" title="Copia un enlace que abre este servidor">Invitar amigos</button>
+      </div>
+      <div id="server-list" class="server-list" role="radiogroup" aria-labelledby="server-title"></div>
+      <p id="server-message" class="status error" hidden></p>
+    </section>
     <form id="play-form" class="play-form" autocomplete="off">
       <input id="nick" maxlength="31" placeholder="Tu nombre en el juego" spellcheck="false" aria-label="Nombre en el juego" />
       <button id="play" type="submit">Jugar</button>

@@ -18,6 +18,7 @@ Varios servidores, cada uno con su mod, en el mismo proyecto: ver `docs/s4_r1_mu
 | `server/` | `base/`: imagen del servidor (motor + addons) y su `entrypoint.sh`; `docker-compose.yml` de desarrollo |
 | `plugins/common/` | plugins AMXX e includes que usan todos los mods |
 | `mods/<id>/` | cada mod: `mod.json`, `plugins/`, `overlay/` (configs) y `content/` (recursos propios) |
+| `servers/servers.json` | lista de servidores (id, nombre, mod, cupo, mapa). Después de editarla: `python tools/gen_servers.py` |
 | `build/`, `patches/`, `tools/` | build del motor y del cliente a WebAssembly, parches y utilidades |
 | `content/` | archivos propios del juego (van al repositorio) |
 | `docs/` | análisis, estado y decisiones de cada sesión |

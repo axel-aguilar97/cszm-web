@@ -5,6 +5,7 @@ import {
   type GameFile, type XashModule,
 } from './engine';
 import { openGameChannel, type GameChannel, type ZplNet } from './net';
+import { createServerPicker } from './servers';
 import {
   devLogin, getAuthState, logout, onLoginResult, openDiscordLoginPopup, startDiscordLogin,
   type AuthState, type LoginResult,
@@ -72,6 +73,9 @@ const g_elMenuGuest = document.querySelector<HTMLElement>('#menu-guest')!;
 const g_elMenuGuestText = document.querySelector<HTMLParagraphElement>('#menu-guest-text')!;
 const g_elMenuDiscordLogin = document.querySelector<HTMLButtonElement>('#menu-discord-login')!;
 const g_elMenuDevLogin = document.querySelector<HTMLButtonElement>('#menu-dev-login')!;
+const g_elServerList = document.querySelector<HTMLDivElement>('#server-list')!;
+const g_elInvite = document.querySelector<HTMLButtonElement>('#invite')!;
+const g_elServerMessage = document.querySelector<HTMLParagraphElement>('#server-message')!;
 
 type PageState = 'home' | 'loading' | 'playing';
 
@@ -89,6 +93,7 @@ let g_szLastServerMessage = '';
 let g_auth: AuthState | null = null;
 let g_iChangeLevelTimer = 0;
 let g_bAccountReconnecting = false; // inició sesión en partida: reconectando con la cuenta
+let g_szServerId = ''; // servidor de la partida (elegido en el inicio)
 
 // El motor habla siempre con este objeto y este con el canal actual: al iniciar sesión en partida se abre
 // un canal nuevo (el proxy toma la cuenta de la cookie al crearlo) y se cambia sin reiniciar el motor.
@@ -376,12 +381,19 @@ function leaveToHome(szMessage: string): void {
 }
 
 async function startGame(): Promise<void> {
+  const server = g_servers.getSelected();
+  if (!server?.online) {
+    setStatus(server ? 'Ese servidor está fuera de línea: elegí otro.' : 'Elegí un servidor.', true);
+    return;
+  }
+  g_szServerId = server.id;
   const szNick = sanitizeNick(g_elNick.value);
   g_elNick.value = szNick;
   localStorage.setItem(NICK_KEY, szNick);
 
   g_szState = 'loading';
-  g_elPlay.disabled = true;
+  g_servers.setLocked(true);
+  updatePlayButton();
   g_elNick.disabled = true;
   g_elProgress.hidden = false;
   try {
@@ -389,7 +401,7 @@ async function startGame(): Promise<void> {
     const { files: listFiles, engineVersions } = await downloadAll();
 
     setStatus('Conectando con el servidor…');
-    g_channel = await openGameChannel('/rtc', (szLine) => appendLog(szLine, false));
+    g_channel = await openGameChannel('/rtc', g_szServerId, (szLine) => appendLog(szLine, false));
     listFiles.push({ path: `${BASE_DIR}/cstrike/${STARTUP_CFG}`, data: new TextEncoder().encode(buildStartupConfig(szNick)) });
 
     setStatus('Iniciando el juego…');
@@ -416,7 +428,8 @@ async function startGame(): Promise<void> {
     appendLog(`[web] ${szMessage}`, true);
     setStatus(`No se pudo entrar: ${szMessage}`, true);
     g_szState = 'home';
-    g_elPlay.disabled = false;
+    g_servers.setLocked(false);
+    updatePlayButton();
     g_elNick.disabled = false;
     g_elProgress.hidden = true;
   }
@@ -882,7 +895,7 @@ async function reconnectWithAccount(): Promise<void> {
   g_bAccountReconnecting = true;
   showReconnecting(`Entrando con tu cuenta${g_auth?.name ? ` (${g_auth.name})` : ''}…`, 'No se pudo volver a entrar con tu cuenta.');
   try {
-    const channelNew = await openGameChannel('/rtc', (szLine) => appendLog(szLine, false));
+    const channelNew = await openGameChannel('/rtc', g_szServerId, (szLine) => appendLog(szLine, false));
     g_channel = channelNew;
     executeCommand(engine, 'reconnect');
     window.setTimeout(() => channelOld.close(), ACCOUNT_SWITCH_CLOSE_MS);
@@ -922,6 +935,12 @@ if (g_szGpuWarning) {
   g_elGpuWarning.hidden = false;
   appendLog(`[web] GPU: ${g_gpuStatus.kind === 'no-webgl2' ? 'sin WebGL 2' : g_gpuStatus.szRenderer}`, true);
 }
-if (g_gpuStatus.kind === 'no-webgl2') {
-  g_elPlay.disabled = true;
+
+// Jugar: solo en el inicio, con WebGL 2 y un servidor en línea elegido
+function updatePlayButton(): void {
+  const server = g_servers.getSelected();
+  g_elPlay.disabled = g_szState !== 'home' || g_gpuStatus.kind === 'no-webgl2' || !server?.online;
 }
+
+const g_servers = createServerPicker(g_elServerList, g_elInvite, g_elServerMessage, updatePlayButton);
+updatePlayButton();

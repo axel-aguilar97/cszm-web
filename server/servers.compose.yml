@@ -1,0 +1,57 @@
+# GENERADO por tools/gen_servers.py desde servers/servers.json: no editar a mano.
+# Un servicio por servidor (imagen de su mod) + la red y los volúmenes que usan. Lo incluye docker-compose.yml.
+
+services:
+  dev-1:
+    build:
+      context: ..
+      dockerfile: server/base/Dockerfile
+      target: mod
+      args:
+        MOD: "dev"
+    image: cszm-web/mod-dev:dev
+    platform: linux/386
+    restart: unless-stopped
+    environment:
+      ZPL_SERVER_NAME: "cszm-web - DEV"
+      ZPL_MAX_PLAYERS: "32"
+      ZPL_START_MAP: "de_dust2"
+      # Secreto proxy <-> servidor (IP real y cuenta) y rcon: de server/.env (rcon vacío = apagado)
+      ZPL_PROXY_SECRET: "${ZPL_PROXY_SECRET:-dev-local-only}"
+      ZPL_RCON_PASSWORD: "${ZPL_RCON_PASSWORD:-}"
+    volumes:
+      # Recursos de Valve: solo lectura, nunca dentro de la imagen
+      - ../assets/valve:/game/valve:ro
+      - ../assets/cstrike:/game/cstrike:ro
+      # Vistable y experiencia de YaPB de este servidor
+      - yapb-dev-1:/var/lib/zpl/yapb-train
+    networks: [gamenet]
+    # Sin "ports": solo el proxy lo alcanza por la red interna
+
+  dev-2:
+    pull_policy: never   # imagen del mod, construida por el primer servidor de ese mod
+    image: cszm-web/mod-dev:dev
+    platform: linux/386
+    restart: unless-stopped
+    environment:
+      ZPL_SERVER_NAME: "cszm-web - DEV 2"
+      ZPL_MAX_PLAYERS: "16"
+      ZPL_START_MAP: "de_dust2"
+      # Secreto proxy <-> servidor (IP real y cuenta) y rcon: de server/.env (rcon vacío = apagado)
+      ZPL_PROXY_SECRET: "${ZPL_PROXY_SECRET:-dev-local-only}"
+      ZPL_RCON_PASSWORD: "${ZPL_RCON_PASSWORD:-}"
+    volumes:
+      # Recursos de Valve: solo lectura, nunca dentro de la imagen
+      - ../assets/valve:/game/valve:ro
+      - ../assets/cstrike:/game/cstrike:ro
+      # Vistable y experiencia de YaPB de este servidor
+      - yapb-dev-2:/var/lib/zpl/yapb-train
+    networks: [gamenet]
+    # Sin "ports": solo el proxy lo alcanza por la red interna
+
+networks:
+  gamenet: {}
+
+volumes:
+  yapb-dev-1: {}
+  yapb-dev-2: {}

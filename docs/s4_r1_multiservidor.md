@@ -288,6 +288,42 @@ el `yapb.cfg` que trae YaPB pone `yb_quota "9"` y se ejecuta después de `server
 - Probado: el log dice "YaPB: 1 valores del mod aplicados a yapb.cfg", `yapb.cfg` queda con `yb_quota "0"` y no entra
   ningún bot.
 
+## Ronda 3 — varios servidores en local, hecha (15/12/2026)
+
+**Lista única: `servers/servers.json`** (`id`, `name`, `mod`, `maxPlayers`, `map`, `visible`).
+- `python tools/gen_servers.py` genera `server/servers.compose.yml` (un servicio por servidor, la red `gamenet` y un
+  volumen de YaPB por servidor); `server/docker-compose.yml` lo incluye (`include:`). Valida ids, que el mod exista,
+  que el mapa esté en su `mod.json`, cupo 1–32 y que el nombre no tenga comillas, barras ni `;`.
+  `--check` falla si el archivo generado quedó viejo.
+- La imagen de cada mod la construye el primer servidor de ese mod; los demás la reutilizan (`pull_policy: never`).
+- El id es también el nombre del servicio de Docker: el proxy lo usa como destino (`<id>:27015`).
+- Hoy: `dev-1` (32 lugares) y `dev-2` (16), los dos del mod `dev`. `dev-2` arrancó con la vistable copiada de `dev-1`.
+- `node` (en qué máquina corre) todavía no existe: todos los servidores van en el mismo `docker compose`.
+
+**Proxy** (`proxy/servers.go`):
+- Lee `servers.json` y el `name` de cada `mods/<id>/mod.json` (montados en solo lectura). Sin lista válida no arranca.
+- `POST /rtc` recibe `server` con el id; uno desconocido da 404 "ese servidor no existe". `ZPL_GAME_SERVER` ya no existe.
+- Cada 5 s consulta a cada servidor con "TSource Engine Query" (lo responde el motor, `sv_query.c`): nombre, mapa,
+  jugadores, bots y cupo. Sin respuesta por 15 s figura fuera de línea.
+- `GET /api/servers`: estado de los servidores visibles (`players` sin bots, `bots` aparte).
+- Sigue siendo una partida por cuenta entre todos los servidores (entrar en otro cierra la anterior).
+
+**Página** (`web/src/servers.ts`):
+- El inicio muestra "Elegí un servidor": nombre, mod, mapa, jugadores/cupo (+ bots) o "Fuera de línea"; se actualiza
+  cada 5 s mientras se está en el inicio.
+- Servidor elegido: `?server=<id>` en la URL, si no el último usado (`zpl-server` en el navegador), si no el primero en
+  línea. Al elegir, la URL cambia (al volver del juego sigue elegido). Un id que no existe muestra un aviso.
+- "Jugar" solo se habilita con un servidor en línea elegido. Al iniciar sesión en partida se vuelve a entrar al mismo.
+- "Invitar amigos" copia el enlace `…/?server=<id>`.
+
+**Probado:** `/api/servers` con los dos en línea; entrar a `dev-2` (el proxy registra `canal abierto -> dev-2`, la
+lista muestra 1/16, el MOTD "CSZM-WEB - DEV 2"); salir al inicio con `dev-2` todavía elegido; `dev-2` apagado aparece
+"Fuera de línea" con "Jugar" deshabilitado y vuelve solo al prenderlo; `?server=nope` avisa y elige el primero; sin
+errores en la consola. `tsc`, `go vet` y `gofmt` limpios.
+
+**Pendiente para la ronda 4:** todos los servidores bajan los mismos paquetes; el paquete propio de cada mod todavía no
+se usa.
+
 ## 11. Preguntas abiertas
 
 - ¿Renombrar también los prefijos internos (`ZPL_`, `zplWeb`, `zpl-*`) o dejarlos?
